@@ -94,7 +94,7 @@ class AITests(unittest.IsolatedAsyncioTestCase):
         settings = DEFAULT_SETTINGS.copy()
         with patch("cogs.ai_chat.load_settings", return_value=settings):
             await self.cog.generate("persona", "message")
-            self.assertEqual(model_call.call_args.kwargs["model"], "gemini-3.8-flash")
+            self.assertEqual(model_call.call_args.kwargs["model"], "gemini-4-hydrogen")
             self.assertIsNone(model_call.call_args.kwargs["config"].tools)
             self.assertEqual(model_call.call_args.kwargs["config"].thinking_config.thinking_level.value, "LOW")
             settings["ai_search_enabled"] = True
@@ -103,6 +103,59 @@ class AITests(unittest.IsolatedAsyncioTestCase):
             model_call.return_value = SimpleNamespace(text=None)
             with self.assertRaises(ValueError):
                 await self.cog.generate("persona", "message")
+
+    async def test_display_name_persists_in_db_after_cache_miss(self):
+        self.cog.generate = AsyncMock(return_value=SimpleNamespace(text="reply"))
+        self.cog.get_persona_for_channel = lambda _: ("persona", "")
+        await self.cog.on_message(self.message("<@99> 安安"))
+        # Simulate restart where guild/user caches are empty.
+        self.cog.bot.get_channel = lambda _: None
+        self.cog.bot.get_user = lambda _: None
+        self.assertEqual(self.cog.resolve_display_name(1, 10), "name")
+        line = self.cog.format_history_lines(1, self.cog.memory.recent(1))
+        self.assertIn("[name / ID:10]: 安安", line)
+        self.assertIn("[Bot / ID:99]: reply", line)
+
+    async def test_compression_does_not_block_chat_or_clear_and_aborts_stale_commit(self):
+        for index in range(30):
+            self.cog.memory.add(1, 10, f"turn {index}")
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_generate(instruction, contents, enable_search=True):
+            if instruction == SUMMARY_INSTRUCTION:
+                started.set()
+                await release.wait()
+                return SimpleNamespace(text="stale summary")
+            return SimpleNamespace(text="live reply")
+
+        self.cog.generate = slow_generate
+        self.cog.get_persona_for_channel = lambda _: ("persona", "")
+        comp_task = asyncio.create_task(self.cog.compress_memory(1))
+        await started.wait()
+        # Chat must complete even while compression is awaiting Gemini API.
+        await asyncio.wait_for(self.cog.on_message(self.message("<@99> 同時聊天")), timeout=1.0)
+        self.assertEqual(self.cog.memory.recent(1)[-1][2], "live reply")
+        # Clear must also complete immediately and invalidate the in-flight summary commit.
+        await asyncio.wait_for(self.cog.clear_channel_memory(1), timeout=1.0)
+        release.set()
+        await comp_task
+        self.assertEqual(self.cog.memory.summary(1), "")
+        self.assertEqual(self.cog.memory.recent(1), [])
+
+    async def test_image_mime_normalization_and_unsupported_image_rejection(self):
+        self.cog.generate = AsyncMock(return_value=SimpleNamespace(text="nice pic"))
+        self.cog.get_persona_for_channel = lambda _: ("persona", "")
+        png = SimpleNamespace(content_type="image/png; charset=binary", size=4, read=AsyncMock(return_value=b"\x89PNG"))
+        await self.cog.on_message(self.message("<@99> 看這張", attachments=[png]))
+        parts = self.cog.generate.call_args.args[1]
+        self.assertEqual(parts[1].inline_data.mime_type, "image/png")
+
+        self.cog.generate.reset_mock()
+        for bad_mime in ("image/gif", "image/svg+xml"):
+            bad = SimpleNamespace(content_type=bad_mime, size=4, read=AsyncMock(return_value=b"data"))
+            await self.cog.on_message(self.message("<@99> 看動圖", attachments=[bad]))
+        self.cog.generate.assert_not_awaited()
 
 
 class MessageTests(unittest.TestCase):

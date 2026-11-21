@@ -20,6 +20,9 @@ class ConfigTests(unittest.TestCase):
         for change in ({"youtube_check_minutes": float("nan")}, {"youtube_check_minutes": 0}, {"youtube_check_minutes": float("inf")}, {"discord_channel_id": True}, {"youtube_channel_id": "../bad"}, {"gemini_model": "unknown"}, {"ai_search_enabled": "false"}):
             with self.subTest(change=change), self.assertRaises((ValueError, TypeError)):
                 config.validate_settings(change)
+        self.assertEqual(config.DEFAULT_SETTINGS["gemini_model"], "gemini-4-hydrogen")
+        for model in ("gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"):
+            self.assertEqual(config.validate_settings({"gemini_model": model})["gemini_model"], model)
 
     def test_save_preserves_new_settings_and_does_not_replace_on_invalid_input(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -115,3 +118,17 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
         self.panel.channel_id = 3
         await view.assign.callback(self.interaction())
         self.assertEqual(config.load_persona_store()["channel_personas"], {"2": "p29"})
+
+    async def test_export_persona_handles_unloaded_ai_chat_safely(self):
+        config.save_persona_store({"templates": {"t1": {"name": "Test", "content": "template prompt"}}, "channel_personas": {}})
+        admin = self.bot.get_cog("Admin")
+        await self.bot.remove_cog("AIChat")
+        interaction = self.interaction()
+        interaction.channel_id = 2
+        await Admin.export_persona.callback(admin, interaction, None, None, True)
+        self.assertIn("尚未載入", interaction.response.send_message.call_args.args[0])
+        interaction2 = self.interaction()
+        interaction2.channel_id = 2
+        await Admin.export_persona.callback(admin, interaction2, None, "t1", False)
+        exported_file = interaction2.response.send_message.call_args.kwargs["file"]
+        self.assertEqual(exported_file.fp.read().decode("utf-8"), "template prompt")

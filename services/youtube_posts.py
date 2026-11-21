@@ -2,6 +2,7 @@
 import json
 import re
 from dataclasses import dataclass
+from urllib.parse import parse_qs, urlsplit
 
 
 class PostsUnavailable(ValueError):
@@ -31,10 +32,30 @@ def walk(value):
             yield from walk(child)
 
 
+def _resolve_run_text(run):
+    text = run.get("text", "")
+    nav = run.get("navigationEndpoint")
+    if not isinstance(nav, dict) or not text.startswith(("http://", "https://")):
+        return text
+    url = nav.get("urlEndpoint", {}).get("url", "")
+    if url:
+        parsed = urlsplit(url)
+        if parsed.hostname in ("www.youtube.com", "youtube.com", "m.youtube.com") and parsed.path == "/redirect":
+            q = parse_qs(parsed.query).get("q", [""])[0]
+            if q.startswith(("http://", "https://")):
+                return q
+        if url.startswith(("http://", "https://")):
+            return url
+    web_url = nav.get("commandMetadata", {}).get("webCommandMetadata", {}).get("url", "")
+    if web_url.startswith("/"):
+        return "https://www.youtube.com" + web_url
+    return text
+
+
 def text_value(value):
     if not isinstance(value, dict):
         return ""
-    return value.get("simpleText", "") or "".join(run.get("text", "") for run in value.get("runs", []))
+    return value.get("simpleText", "") or "".join(_resolve_run_text(run) for run in value.get("runs", []))
 
 
 def parse_posts_page(html, channel_id):

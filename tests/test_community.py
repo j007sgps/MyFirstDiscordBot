@@ -12,7 +12,7 @@ import discord
 import cogs.community as module
 import cogs.ai_chat as ai_module
 from cogs.community import ActivityView, Community, board_embed
-from services.community_store import CommunityStore
+from services.community_store import CommunityStore, MAX_OUTBOX_ATTEMPTS
 from services.time_input import parse_time, poll_options
 
 
@@ -127,6 +127,22 @@ class StoreTests(unittest.TestCase):
             self.assertIsNotNone(release["announced_at"])
             self.assertEqual(json.loads(release["message_ids"]), [123, 124])
 
+    def test_outbox_dead_letter_cleans_up_creating_board_and_queued_reminder(self):
+        board_id = self.store.create_board("poll", 1, 2, 3, "stuck", 2000, options=["a", "b"], now=1000)
+        publish_job = self.store.job_for(f"publish:{board_id}")
+        for attempt in range(MAX_OUTBOX_ATTEMPTS - 1):
+            self.assertFalse(self.store.failed(publish_job["id"], "TransientError", now=1000 + attempt))
+        self.assertTrue(self.store.failed(publish_job["id"], "TransientError", now=1200))
+        self.assertEqual(self.store.job(publish_job["id"])["status"], "failed")
+        self.assertEqual(self.store.board(board_id)["status"], "cancelled")
+
+        reminder_id = self.store.create_reminder(1, 2, 3, "never sent", 1100, now=1000)
+        self.store.advance(now=1200)
+        rem_job = self.store.job_for(f"reminder:{reminder_id}")
+        self.assertTrue(self.store.failed(rem_job["id"], "NotFound", permanent=True))
+        self.assertEqual(self.store.job(rem_job["id"])["status"], "failed")
+        self.assertEqual(self.store.reminder(reminder_id)["status"], "failed")
+
 
 class CommunityTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -159,7 +175,7 @@ class CommunityTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(len(item.label.encode("utf-16-le")) // 2 <= 80 for item in view.children))
         tree = SimpleNamespace(allowed_contexts=discord.app_commands.AppCommandContext(), allowed_installs=discord.app_commands.AppInstallationType())
         serialized = [cmd.to_dict(tree) for cmd in self.cog.get_app_commands()]
-        self.assertEqual(len(serialized), 6)
+        self.assertEqual(len(serialized), 7)
         before = len(self.store.members(board_id))
         await self.cog.handle_action(self.interaction(message=999), board_id, "vote", 0)
         self.assertEqual(len(self.store.members(board_id)), before)
@@ -275,3 +291,88 @@ class CommunityTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(len(embed["description"].encode("utf-16-le")) // 2, 4096)
         for field in embed["fields"]:
             self.assertLessEqual(len(field["value"].encode("utf-16-le")) // 2, 1024)
+
+    async def test_end_activity_command_permissions_deleted_panel_and_creating_board(self):
+        board_id = await self.make_board()
+        # Simulate original panel message deleted -> refresh hits discord.NotFound.
+        resp = SimpleNamespace(status=404, reason="Not Found")
+        self.channel.get_partial_message.return_value.edit = AsyncMock(side_effect=discord.NotFound(resp, "Unknown Message"))
+
+        # Other user without manage_messages is rejected.
+        denied = SimpleNamespace(guild_id=1, channel_id=2, user=SimpleNamespace(id=99), permissions=SimpleNamespace(manage_messages=False), response=SimpleNamespace(defer=AsyncMock(), is_done=Mock(return_value=True)), followup=SimpleNamespace(send=AsyncMock()))
+        await Community.end_activity.callback(self.cog, denied, board_id)
+        self.assertEqual(self.store.board(board_id)["status"], "active")
+
+        # manage_messages in a different channel is rejected.
+        cross_mod = SimpleNamespace(guild_id=1, channel_id=999, user=SimpleNamespace(id=99), permissions=SimpleNamespace(manage_messages=True), response=SimpleNamespace(defer=AsyncMock(), is_done=Mock(return_value=True)), followup=SimpleNamespace(send=AsyncMock()))
+        await Community.end_activity.callback(self.cog, cross_mod, board_id)
+        self.assertEqual(self.store.board(board_id)["status"], "active")
+
+        # Creator in a different channel of the same guild can still close even with deleted panel.
+        creator_other_channel = SimpleNamespace(guild_id=1, channel_id=999, user=SimpleNamespace(id=3), permissions=SimpleNamespace(manage_messages=False), response=SimpleNamespace(defer=AsyncMock(), is_done=Mock(return_value=True)), followup=SimpleNamespace(send=AsyncMock()))
+        with self.assertLogs(module.log, level="ERROR"):
+            await Community.end_activity.callback(self.cog, creator_other_channel, board_id)
+        self.assertEqual(self.store.board(board_id)["status"], "closed")
+        self.assertIsNotNone(self.store.job_for(f"finish:{board_id}"))
+
+        # Another guild's owner/user cannot end a board from guild 1.
+        other_guild = SimpleNamespace(guild_id=888, channel_id=2, user=SimpleNamespace(id=3), permissions=SimpleNamespace(manage_messages=True), response=SimpleNamespace(defer=AsyncMock(), is_done=Mock(return_value=True)), followup=SimpleNamespace(send=AsyncMock()))
+        board2 = await self.make_board()
+        await Community.end_activity.callback(self.cog, other_guild, board2)
+        self.assertEqual(self.store.board(board2)["status"], "active")
+
+        # Same-channel manage_messages can end board2.
+        same_mod = SimpleNamespace(guild_id=1, channel_id=2, user=SimpleNamespace(id=88), permissions=SimpleNamespace(manage_messages=True), response=SimpleNamespace(defer=AsyncMock(), is_done=Mock(return_value=True)), followup=SimpleNamespace(send=AsyncMock()))
+        with self.assertLogs(module.log, level="ERROR"):
+            await Community.end_activity.callback(self.cog, same_mod, board2)
+        self.assertEqual(self.store.board(board2)["status"], "closed")
+
+        # Creating board (never published) cancels publish job and does not queue board_finish.
+        creating_id = self.store.create_board("poll", 1, 2, 3, "pending poll", 9999999999, options=["x", "y"])
+        choices = await self.cog.end_activity_autocomplete(SimpleNamespace(guild_id=1, channel_id=2), "pending")
+        self.assertEqual([(c.value) for c in choices], [creating_id])
+        await Community.end_activity.callback(self.cog, creator_other_channel, creating_id)
+        self.assertEqual(self.store.board(creating_id)["status"], "cancelled")
+        self.assertEqual(self.store.job_for(f"publish:{creating_id}")["status"], "cancelled")
+        self.assertIsNone(self.store.job_for(f"finish:{creating_id}"))
+
+    async def test_permanent_failure_dead_letters_and_health_error_recovers(self):
+        ai = SimpleNamespace(client=object(), get_persona_for_channel=Mock(return_value=("P", "id")), generate=AsyncMock(return_value=SimpleNamespace(text="**よし！** @everyone 開場")))
+        self.bot.get_cog.return_value = ai
+
+        # Verify intro preserves Markdown while escaping mentions.
+        intro = await self.cog.intro(2, "吃拉麵")
+        self.assertIn("**よし！**", intro)
+        self.assertNotIn("\\*", intro)
+        self.assertNotIn("@everyone", intro)
+
+        # Transient failure sets health_error, then successful delivery clears it.
+        r1 = self.store.create_reminder(1, 2, 3, "retry ok", 1000)
+        self.store.advance()
+        job1 = self.store.job_for(f"reminder:{r1}")["id"]
+        self.channel.send.side_effect = [RuntimeError("temporary"), SimpleNamespace(id=501)]
+        with self.assertLogs(module.log, level="ERROR"):
+            await self.cog.dispatch(job1)
+        self.assertEqual(self.cog.health_error, "RuntimeError")
+        with self.store.connect() as conn:
+            conn.execute("UPDATE community_outbox SET retry_at=0 WHERE id=?", (job1,))
+        self.cog.release_loaded = True
+        await self.cog.dispatch(job1)
+        self.assertEqual(self.cog.health_error, "")
+
+        # Permanent NotFound failure stops retrying and cancels creating board.
+        resp = SimpleNamespace(status=404, reason="Not Found")
+        self.cog.channel = AsyncMock(side_effect=discord.NotFound(resp, "Unknown Channel"))
+        board_id = self.store.create_board("group", 1, 2, 3, "bad channel", 9999999999)
+        pub_job = self.store.job_for(f"publish:{board_id}")["id"]
+        self.cog._transient_error = True
+        with self.assertLogs(module.log, level="ERROR"):
+            await self.cog.worker.coro(self.cog)
+        self.assertEqual(self.store.job(pub_job)["status"], "failed")
+        self.assertEqual(self.store.board(board_id)["status"], "cancelled")
+        self.assertEqual(self.cog.health_error, "NotFound")
+
+        # Clean worker tick after a worker transient error clears health_error.
+        self.cog._transient_error = True
+        await self.cog.worker.coro(self.cog)
+        self.assertEqual(self.cog.health_error, "")

@@ -13,7 +13,7 @@ PERSONAS_PATH = BASE_DIR / "personas.json"
 PERSONA_PATH = BASE_DIR / "shachiku.md"
 CHAT_DB_PATH = BASE_DIR / "chat_history.db"
 BOT_STATE_DB_PATH = BASE_DIR / "bot_state.db"
-MODEL_CHOICES = ("gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash")
+MODEL_CHOICES = ("gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash")
 DEFAULT_SETTINGS = {
     "discord_channel_id": 1485639623899218021,
     "youtube_channel_id": "UCwUvX4_nrbYGhlRxqJIB3JA",

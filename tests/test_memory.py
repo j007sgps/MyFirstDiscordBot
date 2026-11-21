@@ -66,3 +66,24 @@ class MemoryTests(unittest.TestCase):
         migrated = MemoryStore(old_path)
         self.assertEqual(migrated.recent(1)[0][1:], (None, "[name]: original"))
         self.assertEqual(migrated.summary(1), "original summary")
+        migrated.remember_user(42, "社畜測試")
+        self.assertEqual(migrated.user_name(42), "社畜測試")
+
+    def test_user_names_persist_across_reopen_and_survive_clear(self):
+        self.store.add_turn(1, 10, "hi", 99, "yo", display_name="きぜつ")
+        self.store.add_turn(1, 11, "ramen", 99, "nice", display_name="夜食君")
+        self.store.clear(1)
+        reopened = MemoryStore(self.path)
+        self.assertEqual(reopened.user_name(10), "きぜつ")
+        self.assertEqual(reopened.user_names([10, 11, 999, None]), {10: "きぜつ", 11: "夜食君"})
+        reopened.add_turn(2, 10, "renamed", 99, "ok", display_name="改名後")
+        self.assertEqual(reopened.user_name(10), "改名後")
+
+    def test_update_summary_if_unchanged_atomic_check(self):
+        self.store.add(1, 10, "old")
+        rows, _, version = self.store.batch(1)
+        self.assertFalse(self.store.update_summary_if_unchanged(1, "wrong", "new"))
+        self.assertTrue(self.store.update_summary_if_unchanged(1, "", "manual"))
+        self.assertFalse(self.store.update_summary_if_unchanged(1, "", "stale"))
+        self.assertFalse(self.store.commit_batch(1, rows, "compressed", version))
+        self.assertEqual(self.store.summary(1), "manual")

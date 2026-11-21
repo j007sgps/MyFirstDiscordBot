@@ -6,6 +6,8 @@ from contextlib import contextmanager
 
 from config import BOT_STATE_DB_PATH
 
+MAX_OUTBOX_ATTEMPTS = 20
+
 
 class CommunityStore:
     def __init__(self, path=BOT_STATE_DB_PATH):
@@ -133,11 +135,12 @@ class CommunityStore:
             row = conn.execute("SELECT * FROM community_boards WHERE id=?", (board_id,)).fetchone()
             if not row or row["status"] not in ("active", "creating"):
                 raise ValueError("活動已結束")
-            status = "cancelled" if cancel or row["kind"] == "group" else "closed"
+            status = "cancelled" if cancel or row["kind"] == "group" or row["status"] == "creating" else "closed"
             conn.execute("UPDATE community_boards SET status=? WHERE id=?", (status,board_id))
-            conn.execute("UPDATE community_outbox SET status='cancelled' WHERE event_key=? AND status='pending'", (f"before:{board_id}",))
-            members = [user[0] for user in conn.execute("SELECT user_id FROM community_members WHERE board_id=? ORDER BY joined_at,user_id", (board_id,))]
-            self.queue(conn, f"finish:{board_id}", row["channel_id"], {"kind":"board_finish", "board_id":board_id, "user_ids":members if row["kind"] == "group" else []})
+            conn.execute("UPDATE community_outbox SET status='cancelled' WHERE event_key IN (?,?) AND status='pending'", (f"before:{board_id}", f"publish:{board_id}"))
+            if row["status"] == "active":
+                members = [user[0] for user in conn.execute("SELECT user_id FROM community_members WHERE board_id=? ORDER BY joined_at,user_id", (board_id,))]
+                self.queue(conn, f"finish:{board_id}", row["channel_id"], {"kind":"board_finish", "board_id":board_id, "user_ids":members if row["kind"] == "group" else []})
 
     def create_reminder(self, guild_id, channel_id, user_id, content, due_at, *, now=None):
         now = time.time() if now is None else now
@@ -245,9 +248,27 @@ class CommunityStore:
             elif payload["kind"] == "release":
                 conn.execute("UPDATE release_announcements SET announced_at=?,message_ids=? WHERE version=?", (time.time() if now is None else now,json.dumps(ids),payload["version"]))
 
-    def failed(self, job_id, error, *, now=None):
+    def failed(self, job_id, error, *, now=None, permanent=False):
         now = time.time() if now is None else now
         with self.connect() as conn:
-            row = conn.execute("SELECT attempts FROM community_outbox WHERE id=?", (job_id,)).fetchone()
-            attempts = row[0] + 1
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT attempts, payload, status FROM community_outbox WHERE id=?", (job_id,)).fetchone()
+            if not row or row["status"] != "pending":
+                return False
+            attempts = row["attempts"] + 1
+            dead = permanent or attempts >= MAX_OUTBOX_ATTEMPTS
+            if dead:
+                conn.execute("UPDATE community_outbox SET status='failed',attempts=?,last_error=? WHERE id=? AND status='pending'", (attempts, error[:200], job_id))
+                payload = json.loads(row["payload"])
+                if payload["kind"] == "publish":
+                    conn.execute("UPDATE community_boards SET status='cancelled' WHERE id=? AND status='creating'", (payload["board_id"],))
+                elif payload["kind"] == "reminder":
+                    conn.execute("UPDATE community_reminders SET status='failed' WHERE id=? AND status='queued'", (payload["reminder_id"],))
+                return True
             conn.execute("UPDATE community_outbox SET attempts=?,retry_at=?,last_error=? WHERE id=? AND status='pending'", (attempts,now + min(300,5 * 2 ** min(attempts,6)),error[:200],job_id))
+            return False
+
+    def last_pending_error(self):
+        with self.connect() as conn:
+            row = conn.execute("SELECT last_error FROM community_outbox WHERE status='pending' AND last_error != '' ORDER BY id DESC LIMIT 1").fetchone()
+        return row[0] if row else ""

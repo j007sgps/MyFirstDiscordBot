@@ -31,3 +31,29 @@ class PostParserTests(unittest.TestCase):
         for html in ("<html>Consent</html>", page({"unexpected": []}), page({"messageRenderer": {}}, title="Videos"), page({"messageRenderer": {"text": {"simpleText": "Service unavailable"}}}), "var ytInitialData = broken;"):
             with self.subTest(html=html), self.assertRaises(PostsUnavailable):
                 parse_posts_page(html, CHANNEL)
+
+    def test_truncated_links_restored_while_plain_text_and_hashtags_preserved(self):
+        runs = [
+            {"text": "詳細見："},
+            {
+                "text": "https://example.com/very/long...",
+                "navigationEndpoint": {"urlEndpoint": {"url": "https://www.youtube.com/redirect?event=backstage_event&q=https%3A%2F%2Fexample.com%2Fvery%2Flong%2Fpath%3Fa%3D1"}},
+            },
+            {"text": " 及 "},
+            {
+                "text": "https://youtu.be/abc...",
+                "navigationEndpoint": {"urlEndpoint": {"url": "https://youtu.be/abcdef12345"}},
+            },
+            {"text": " 與 "},
+            {
+                "text": "https://youtube.com/watch?v=...",
+                "navigationEndpoint": {"commandMetadata": {"webCommandMetadata": {"url": "/watch?v=xyz987"}}},
+            },
+            {"text": " #深夜めし", "navigationEndpoint": {"commandMetadata": {"webCommandMetadata": {"url": "/hashtag/ramen"}}}},
+        ]
+        contents = [{"backstagePostRenderer": {**renderer(), "contentText": {"runs": runs}}}]
+        posts = parse_posts_page(page(contents), CHANNEL)
+        self.assertEqual(
+            posts[0].text,
+            "詳細見：https://example.com/very/long/path?a=1 及 https://youtu.be/abcdef12345 與 https://www.youtube.com/watch?v=xyz987 #深夜めし",
+        )

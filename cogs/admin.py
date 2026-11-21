@@ -116,9 +116,8 @@ class TextModal(OwnerModal):
             ai = self.panel.ai()
             # If a background summary completed while the modal was open, do not overwrite it.
             async with ai.channel_locks[self.channel_id]:
-                if ai.get_summary(self.channel_id) != self.original:
+                if not ai.memory.update_summary_if_unchanged(self.channel_id, self.original, text):
                     raise ValueError("摘要在表單開啟後已變更，請重新開啟。")
-                ai.save_summary(self.channel_id, text)
         await send_private(interaction, "已儲存，下次使用立即生效。" + (f" 版型 ID：{self.template_id}" if self.template_id else ""))
 
 
@@ -368,7 +367,7 @@ class AdminPanel(OwnerView):
         if action == "clear_memory":
             return await send_private(interaction, f"確定清除 <#{self.channel_id}> 的全部近期對話與摘要？", view=ConfirmView(self, "memory"))
         if action == "model":
-            return await send_private(interaction, "選擇下次呼叫使用的模型。搜尋另計費；3.8 是預設。", view=ModelView(self))
+            return await send_private(interaction, "選擇下次呼叫使用的模型。搜尋另計費；gemini-4-hydrogen 是預設。", view=ModelView(self))
         if action == "role":
             return await send_private(interaction, "選擇通知身分組。Bot 需要標記該身分組的權限。", view=RoleView(self))
         if action == "memory":
@@ -451,15 +450,18 @@ class Admin(commands.Cog):
         ai = self.bot.get_cog("AIChat")
         if default and template_id:
             return await send_private(interaction, "請選擇預設人格或版型 ID 其中一項。")
-        if default:
-            content = ai.read_default_persona()
-        elif template_id:
+        if template_id:
             template = load_persona_store()["templates"].get(template_id)
             if not template:
                 return await send_private(interaction, "找不到該版型。")
             content = template.get("content", "")
         else:
-            content, _ = ai.get_persona_for_channel(channel.id if channel else interaction.channel_id)
+            if not ai:
+                return await send_private(interaction, "AI Chat 尚未載入。")
+            if default:
+                content = ai.read_default_persona()
+            else:
+                content, _ = ai.get_persona_for_channel(channel.id if channel else interaction.channel_id)
         await send_private(interaction, "人格內容：", file=discord.File(io.BytesIO(content.encode("utf-8")), filename="persona.md"))
 
     @app_commands.command(name="人格匯入", description="Owner：匯入 UTF-8 人格檔案，省略版型 ID 時更新預設人格。")

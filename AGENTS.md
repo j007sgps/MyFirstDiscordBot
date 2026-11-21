@@ -9,11 +9,11 @@
 - 說話方式乍聽之下跟笨蛋一樣，但是講話中帶有清晰的邏輯
 - 不喜歡被別人說「傲嬌」，但是又不得不承認自己可能是「傲嬌」
 
-## 專案概覽（2026-10-01 更新）
+## 專案概覽（2026-11-22 更新）
 
 - Python 3.11+、discord.py、Slash Commands、Cogs 架構。
-- AI 使用 `google-genai` 非同步 SDK `client.aio.models.generate_content`，預設 `gemini-3.8-flash`。
-- 使用者明確要求不要使用早於 3.6 的模型；管理介面可選 3.6、3.7、3.8 Flash。不得自行降回舊 Lite 模型。
+- AI 使用 `google-genai` 非同步 SDK `client.aio.models.generate_content`，預設 `gemini-4-hydrogen`。
+- 使用者明確要求不要使用早於 3.6 的模型；管理介面可選 `gemini-4-hydrogen` 及 3.6、3.7、3.8 Flash。不得自行降回舊 Lite 模型。
 - `thinking_level=low`，預設回覆 2048 tokens，搜尋預設關閉；需要即時資訊可由 owner 在 `/管理` 開啟。
 - YouTube 影片使用 RSS；公開社群貼文解析 `/posts` 的 `ytInitialData`，無登入 cookie、無 YouTube API key。
 - 管理介面已改為 Discord 內 `/管理`，不再提供 HTTP 管理服務。
@@ -43,7 +43,7 @@
 
 ## Discord 指令與管理
 
-一般使用者：`/help`、`/說明`、`/最新影片`、`/隨意看`、`/最新貼文`、`/status`、`/狀態`、`/投票`、`/提醒`、`/我的提醒`、`/取消提醒`、`/揪團`、`/活動`。新活動指令僅伺服器內使用。
+一般使用者：`/help`、`/說明`、`/最新影片`、`/隨意看`、`/最新貼文`、`/status`、`/狀態`、`/投票`、`/提醒`、`/我的提醒`、`/取消提醒`、`/揪團`、`/活動`、`/結束活動`。新活動指令僅伺服器內使用。
 
 Owner：`/管理`、`/人格匯入`、`/人格匯出`、`/memory`、`/記憶`、`/forget`、`/忘記`、`/reload`。
 
@@ -62,11 +62,12 @@ Owner：`/管理`、`/人格匯入`、`/人格匯出`、`/memory`、`/記憶`、
 - `history`：`id`、`channel_id`、`user_id`、`message`、`timestamp`；使用者與 bot 每段發言各算一筆。
 - `summaries`：各 channel 的 `summary_text`。
 - `memory_versions`：摘要版本，防清除／人工編輯後被舊摘要覆寫。
-- 升級時補 `user_id` 欄位，舊資料仍顯示原文。
-- 對話成功後才用單一交易存一組 user/bot 發言；AI 失敗不記入不完整的新對話。
-- 每批 30 筆、從最舊紀錄開始壓縮；中立整理 prompt，不使用角色 persona，搜尋固定關閉。持有頻道鎖避免同頻道聊天／摘要／管理清除交錯。
+- `user_names`：依 `user_id` 記錄最近 `display_name`，重啟後快取未命中時供對話與壓縮顯示名稱。
+- 升級時補 `user_id` 欄位與 `user_names` 表，舊資料仍顯示原文。
+- 對話成功後才用單一交易存一組 user/bot 發言（並更新 `user_names`）；AI 失敗不記入不完整的新對話。
+- 每批 30 筆、從最舊紀錄開始壓縮；中立整理 prompt，不使用角色 persona，搜尋固定關閉。壓縮僅持 `compression_locks`，API 生成期間不鎖 `channel_locks`（避免阻塞聊天與 `/forget`）。
 - 摘要生成成功後，以版本核對、寫摘要、刪該批明確 ID 的**同一交易**提交。失敗／空摘要／版本不符保留原文。不要改回讀最新 50 筆卻刪掉所有較舊資料的方式。
-- 不保存圖片原始資料；這不是永久逐字稿。
+- 不保存圖片原始資料；這不是永久逐字稿。圖片只接受正規化後的 `image/png`、`image/jpeg`、`image/webp`、`image/heic`、`image/heif`。
 
 `bot_state.db`：
 
@@ -88,11 +89,11 @@ Owner：`/管理`、`/人格匯入`、`/人格匯出`、`/memory`、`/記憶`、
 - 每人最多 10 個未結束活動、20 個待送提醒。揪團自動加入發起人，名額包含發起人；開始後不可加入，提前提醒過期時取消，只補開始通知。
 - 持久 View 必須 timeout=None 且元件有 custom_id，重啟用 message_id 註冊。互動重新核對 guild／channel／message；不能只相信 custom_id。
 - `community_boards`、`community_members`、`community_reminders`、`community_outbox`、`release_announcements` 同在 bot_state.db；勿重建或刪除原表。建立面板也先入 outbox，傳送成功才啟用。
-- outbox 保存 rendered、逐段 progress、message_ids；失敗最多 5 分鐘間隔重試，不重送已記錄段落、不重做 AI。只有送完才完成提醒／版本紀錄。Discord／SQLite 崩潰窗口仍可能重送一段，勿宣稱 exactly-once。
+- outbox 保存 rendered、逐段 progress、message_ids；失敗最多 5 分鐘間隔重試，最多 `MAX_OUTBOX_ATTEMPTS`（20 次）或遇永久錯誤（`discord.NotFound`／`ValueError`）轉 `failed` 死信並清理對應未送出活動／提醒，不重送已記錄段落、不重做 AI。只有送完才完成提醒／版本紀錄。Discord／SQLite 崩潰窗口仍可能重送一段，勿宣稱 exactly-once。
 - 提醒用發送當下的頻道人格，版本開場用預設人格；AI 只寫短開場白，正文保留原始內容。`AIChat.generate()` 回傳 SDK Response，文字從 `.text` 取，不是直接回傳字串。搜尋固定關閉、不寫入記憶；12 秒逾時／生成失敗使用固定文字。
 - 提醒只標記建立者；揪團只標記參加者；版本與投票不標記人。文字中的其他 mentions 必須 escape，AllowedMentions 不允許 role／everyone。
 - 新版啟動通知使用 release.json 的版本號去重，目的地是排入時 settings.discord_channel_id；同版本 reload／restart 不重新排入。notes_file 必須在專案內，UTF-8 最多 32 KiB。版本檔錯誤不能停掉其他排程。
-- 刪除面板不等於取消活動；停機後到期的已建立活動／提醒會補處理。活動／提醒目的地固定建立時頻道。
+- 刪除面板不等於取消活動（可改用 `/結束活動 id:編號`）；停機後到期的已建立活動／提醒會補處理。活動／提醒目的地固定建立時頻道。
 
 ### 一般維護
 

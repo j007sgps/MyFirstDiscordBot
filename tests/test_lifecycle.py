@@ -30,7 +30,7 @@ class LifecycleTests(unittest.TestCase):
                             await bot.setup_hook()
                         assert set(bot.extensions) == {'cogs.youtube', 'cogs.ai_chat', 'cogs.admin', 'cogs.community'}
                         names = {command.name for command in bot.tree.get_commands()}
-                        assert len(names) == 18
+                        assert len(names) == 19
                         old_youtube = bot.get_cog('YouTubeTracker')
                         old_session = old_youtube.session
                         await bot.reload_extension('cogs.youtube')

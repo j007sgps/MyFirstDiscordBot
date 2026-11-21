@@ -80,7 +80,7 @@ class YouTubeTracker(commands.Cog):
         settings = settings or load_settings()
         channel_id = settings["youtube_channel_id"]
         data = await self.fetch_bytes(f"https://www.youtube.com/channel/{channel_id}/posts?hl=en", 6 * 1024 * 1024)
-        return await asyncio.to_thread(parse_posts_page, data.decode("utf-8"), channel_id)
+        return await asyncio.to_thread(parse_posts_page, data.decode("utf-8", errors="replace"), channel_id)
 
     def post_embed(self, post):
         content = discord.utils.escape_mentions(post.text) or "（圖片、投票或影片貼文，請開啟原文）"

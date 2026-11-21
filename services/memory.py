@@ -14,6 +14,7 @@ class MemoryStore:
                 conn.execute("ALTER TABLE history ADD COLUMN user_id INTEGER")
             conn.execute("CREATE TABLE IF NOT EXISTS summaries (channel_id INTEGER PRIMARY KEY, summary_text TEXT)")
             conn.execute("CREATE TABLE IF NOT EXISTS memory_versions (channel_id INTEGER PRIMARY KEY, version INTEGER NOT NULL DEFAULT 0)")
+            conn.execute("CREATE TABLE IF NOT EXISTS user_names (user_id INTEGER PRIMARY KEY, display_name TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
             conn.execute("CREATE INDEX IF NOT EXISTS history_channel_id ON history(channel_id, id)")
 
     @contextmanager
@@ -25,13 +26,47 @@ class MemoryStore:
         finally:
             conn.close()
 
+    @staticmethod
+    def _upsert_user_name(conn, user_id, display_name):
+        name = str(display_name or "").strip()
+        if user_id is not None and name:
+            conn.execute(
+                "INSERT INTO user_names(user_id, display_name, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) "
+                "ON CONFLICT(user_id) DO UPDATE SET display_name=excluded.display_name, updated_at=CURRENT_TIMESTAMP",
+                (user_id, name),
+            )
+
+    def remember_user(self, user_id, display_name):
+        name = str(display_name or "").strip()
+        if user_id is None or not name:
+            return
+        with self.connect() as conn:
+            self._upsert_user_name(conn, user_id, name)
+
+    def user_name(self, user_id):
+        if user_id is None:
+            return None
+        with self.connect() as conn:
+            row = conn.execute("SELECT display_name FROM user_names WHERE user_id=?", (user_id,)).fetchone()
+        return row[0] if row else None
+
+    def user_names(self, user_ids):
+        ids = list(dict.fromkeys(uid for uid in user_ids if uid is not None))
+        if not ids:
+            return {}
+        placeholders = ",".join("?" for _ in ids)
+        with self.connect() as conn:
+            rows = conn.execute(f"SELECT user_id, display_name FROM user_names WHERE user_id IN ({placeholders})", ids).fetchall()
+        return {row[0]: row[1] for row in rows}
+
     def add(self, channel_id, user_id, content):
         with self.connect() as conn:
             conn.execute("INSERT INTO history(channel_id, user_id, message) VALUES (?, ?, ?)", (channel_id, user_id, content))
 
-    def add_turn(self, channel_id, user_id, user_text, bot_id, reply):
+    def add_turn(self, channel_id, user_id, user_text, bot_id, reply, display_name=None):
         with self.connect() as conn:
             conn.executemany("INSERT INTO history(channel_id, user_id, message) VALUES (?, ?, ?)", [(channel_id, user_id, user_text), (channel_id, bot_id, reply)])
+            self._upsert_user_name(conn, user_id, display_name)
 
     def recent(self, channel_id, limit=50):
         with self.connect() as conn:
@@ -51,6 +86,17 @@ class MemoryStore:
         with self.connect() as conn:
             conn.execute("INSERT OR REPLACE INTO summaries VALUES (?, ?)", (channel_id, summary))
             self._bump(conn, channel_id)
+
+    def update_summary_if_unchanged(self, channel_id, expected_summary, new_summary):
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT summary_text FROM summaries WHERE channel_id=?", (channel_id,)).fetchone()
+            current = row[0] if row else ""
+            if current != expected_summary:
+                return False
+            conn.execute("INSERT OR REPLACE INTO summaries VALUES (?, ?)", (channel_id, new_summary))
+            self._bump(conn, channel_id)
+        return True
 
     def clear(self, channel_id):
         with self.connect() as conn:
