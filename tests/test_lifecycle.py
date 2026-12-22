@@ -28,9 +28,9 @@ class LifecycleTests(unittest.TestCase):
                         bot.tree.sync = AsyncMock(return_value=[])
                         with patch('builtins.print'):
                             await bot.setup_hook()
-                        assert set(bot.extensions) == {'cogs.youtube', 'cogs.ai_chat', 'cogs.admin', 'cogs.community'}
+                        assert set(bot.extensions) == {'cogs.youtube', 'cogs.ai_chat', 'cogs.admin', 'cogs.community', 'cogs.food'}
                         names = {command.name for command in bot.tree.get_commands()}
-                        assert len(names) == 19
+                        assert len(names) == 20
                         old_youtube = bot.get_cog('YouTubeTracker')
                         old_session = old_youtube.session
                         await bot.reload_extension('cogs.youtube')
@@ -38,6 +38,7 @@ class LifecycleTests(unittest.TestCase):
                         assert not old_youtube.check_new_video.is_running()
                         await bot.reload_extension('cogs.ai_chat')
                         await bot.reload_extension('cogs.admin')
+                        await bot.reload_extension('cogs.food')
                         old_community = bot.get_cog('Community')
                         await bot.reload_extension('cogs.community')
                         assert not old_community.worker.is_running()

@@ -21,7 +21,7 @@
 
 ## 檔案地圖
 
-- `bot.py`：讀專案根目錄 `.env`；載入 `cogs.youtube`、`cogs.ai_chat`、`cogs.admin`、`cogs.community`；啟動時同步指令；提供 owner `/reload`、公開 `/status`／`/狀態`、全域 Slash error handler。
+- `bot.py`：讀專案根目錄 `.env`；載入 `cogs.youtube`、`cogs.ai_chat`、`cogs.admin`、`cogs.community`、`cogs.food`；啟動時同步指令；提供 owner `/reload`、公開 `/status`／`/狀態`、全域 Slash error handler。
 - `config.py`：專案絕對路徑、JSON 設定驗證、原子寫入、人格版型儲存。執行時使用 `load_settings()`，不要依賴只在 import 時計算的相容常數。
 - `settings.json`：YouTube／Discord 目標、角色 ID、巡邏間隔、貼文開關、Gemini 模型、搜尋開關、輸出 token 上限。
 - `personas.json`：`templates` 與 `channel_personas`；未指派的頻道使用 `shachiku.md`。人格損壞時丟錯，不自動重置原檔。
@@ -34,6 +34,7 @@
 - `services/notification_state.py`：每個 YouTube 頻道／來源的初始基準、去重紀錄及舊影片狀態相容。
 - `services/youtube_posts.py`：公開貼文 parser，驗證選中的是貼文分頁；未知結構丟 `PostsUnavailable`，不當作成功空列表。
 - `cogs/community.py`：持久活動 View、投票、提醒、揪團、版本通知；5 秒排程、資源鎖、逐段通知重試。load/unload 負責 View 及 loop 恢復／停止。
+- `cogs/food.py`：`/吃什麼`，經 `AIChat.generate(enable_maps=True)` 使用 Google Maps grounding；冷卻、每日上限、來源顯示與投票表單。
 - `services/community_store.py`：在既有 `bot_state.db` 新增活動、參加者、提醒、outbox 與 release 表，SQLite 交易保護票數與名額。
 - `services/time_input.py`：時間解析；未指定時區使用 JST，最少一分鐘、提醒／投票最長 30 天、揪團 90 天。
 - `release.json`、`releases/*.md`：版本 manifest 與 UTF-8 版本說明；發布新版本需兩者一起更新。
@@ -43,7 +44,7 @@
 
 ## Discord 指令與管理
 
-一般使用者：`/help`、`/說明`、`/最新影片`、`/隨意看`、`/最新貼文`、`/status`、`/狀態`、`/投票`、`/提醒`、`/我的提醒`、`/取消提醒`、`/揪團`、`/活動`、`/結束活動`。新活動指令僅伺服器內使用。
+一般使用者：`/help`、`/說明`、`/最新影片`、`/隨意看`、`/最新貼文`、`/吃什麼`、`/status`、`/狀態`、`/投票`、`/提醒`、`/我的提醒`、`/取消提醒`、`/揪團`、`/活動`、`/結束活動`。新活動指令僅伺服器內使用。
 
 Owner：`/管理`、`/人格匯入`、`/人格匯出`、`/memory`、`/記憶`、`/forget`、`/忘記`、`/reload`。
 
@@ -95,6 +96,11 @@ Owner：`/管理`、`/人格匯入`、`/人格匯出`、`/memory`、`/記憶`、
 - 新版啟動通知使用 release.json 的版本號去重，目的地是排入時 settings.discord_channel_id；同版本 reload／restart 不重新排入。notes_file 必須在專案內，UTF-8 最多 32 KiB。版本檔錯誤不能停掉其他排程。
 - 刪除面板不等於取消活動（可改用 `/結束活動 id:編號`）；停機後到期的已建立活動／提醒會補處理。活動／提醒目的地固定建立時頻道。
 
+### 吃什麼規則
+
+- Google Maps grounding 條款限制結果只能顯示給發問者：回覆必須 ephemeral，原文不可改寫或穿插內容，來源緊接在後；結果不可寫入 DB、記憶或日誌，也不可自動帶入公開投票。改動前重讀 Gemini API 條款。
+- 沒有 Maps 來源就不顯示模型文字，避免編造店家。需付費層金鑰；30 秒個人冷卻與每日 100 次上限只存在記憶體。
+
 ### 一般維護
 
 - 新功能放 Cogs，必要時在 `bot.py` 載入。不要改回同步網路呼叫阻塞 event loop。
@@ -120,7 +126,7 @@ python bot.py
 
 必要機密：`DISCORD_TOKEN`、`GEMINI_API_KEY`。缺少 Gemini key 時其餘功能仍載入；缺少 Discord token 時主程式提示後退出。
 
-部署第一次需要完整重啟（更新了 bot.py／載入模組）；Cog 後續修改可 `/reload extension:ai_chat`、`youtube`、`admin`、`community`。套件／.env／主程式修改需重啟。注意備份資料庫並保持單一程序。
+部署第一次需要完整重啟（更新了 bot.py／載入模組）；Cog 後續修改可 `/reload extension:ai_chat`、`youtube`、`admin`、`community`、`food`。套件／.env／主程式修改需重啟。注意備份資料庫並保持單一程序。
 
 2026-10-01 版本 2026.10.01.1：42 項自動測試通過，含活動、競爭名額、部分通知恢復、大型揪團標記、權限、啟動／熱重載及 session 關閉。先前公開來源實測 15 支影片、10 則貼文；真實 3.8 Flash 最小請求成功。自動測試沒有向真實 Discord 建立活動，按鈕仍需上線人工驗證。
 

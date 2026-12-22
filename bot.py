@@ -30,6 +30,7 @@ class VibeBot(commands.Bot):
         await self.load_extension("cogs.ai_chat")
         await self.load_extension("cogs.admin")
         await self.load_extension("cogs.community")
+        await self.load_extension("cogs.food")
         synced_commands = await self.tree.sync()
         print(f"Slash commands 已同步：{len(synced_commands)} 個")
 
@@ -84,8 +85,8 @@ async def reload(interaction: discord.Interaction, extension: str):
         await interaction.response.send_message("這是 owner-only 指令。哼，權限不夠就不要亂摸開關。", ephemeral=True)
         return
 
-    if extension not in {"ai_chat", "youtube", "admin", "community"}:
-        await send_private(interaction, "可重載的模組：ai_chat、youtube、admin、community。")
+    if extension not in {"ai_chat", "youtube", "admin", "community", "food"}:
+        await send_private(interaction, "可重載的模組：ai_chat、youtube、admin、community、food。")
         return
 
     await interaction.response.defer(thinking=True, ephemeral=True)

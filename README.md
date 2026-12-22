@@ -2,7 +2,11 @@
 
 Python 3.11+、discord.py Cogs 架構的 Discord bot。支援 YouTube 新影片與公開社群貼文通知、文字／圖片角色聊天、頻道記憶、投票、提醒、揪團，以及直接在 Discord 裡操作的 owner 管理面板。
 
-## 本次更新（2026-10-01）
+## 本次更新（2026-12-22）
+
+- 版本 `2026.12.22.1`：新增 `/吃什麼`，用 Google Maps 找真實店家，並可接著開投票。
+
+## 先前更新（2026-10-01）
 
 - 版本 `2026.10.01.1`：新增 `/投票`、人格提醒、遊戲揪團板；資料與按鈕重啟後恢復。
 - 新版本啟動時在預設通知頻道發送完整 release notes，開場白使用預設人格；同版本重啟不重送。
@@ -68,6 +72,7 @@ Slash Commands 在啟動時同步；第一次同步可能需要等待。缺少 G
 | `/最新影片` | RSS 最新影片 | 一般使用者 |
 | `/隨意看` | 從 RSS 最近影片抽一支，並非頻道全部歷史影片 | 一般使用者 |
 | `/最新貼文` | 最新公開社群貼文 | 一般使用者 |
+| `/吃什麼 地點:新宿 想吃:拉麵` | 用 Google Maps 推薦店家，私人顯示，可接著開投票；`想吃` 可省略 | 一般使用者，伺服器內 |
 | `/投票 題目:... 選項:拉麵,咖哩 截止:1小時` | 建立一人一票、可改票的活動；預設一小時截止 | 一般使用者，伺服器內 |
 | `/提醒 時間:30分鐘 內容:...` | 到期用頻道人格提醒，公開標記建立者 | 一般使用者，伺服器內 |
 | `/我的提醒`、`/取消提醒 id:編號` | 私人查看／取消自己的待送提醒；owner 也可取消 | 伺服器內 |
@@ -80,9 +85,16 @@ Slash Commands 在啟動時同步；第一次同步可能需要等待。缺少 G
 | `/人格匯入 檔案:<附件> 版型id:<可省略> 名稱:<可省略>` | 匯入 UTF-8 人格檔案 | Bot owner |
 | `/memory`、`/記憶` | 目前頻道的摘要與最近 10 筆對話 | Bot owner |
 | `/forget`、`/忘記` | 立即清除目前頻道近期對話與摘要 | Bot owner |
-| `/reload extension:ai_chat`、`youtube`、`admin`、`community` | 重載指定 Cog 並同步指令 | Bot owner |
+| `/reload extension:ai_chat`、`youtube`、`admin`、`community`、`food` | 重載指定 Cog 並同步指令 | Bot owner |
 
 Owner 指 Discord application 的擁有者／discord.py 判定的 owner，**不是所有伺服器管理員**。管理面板僅操作人可見，每次操作也會檢查 owner 身分；面板有效 10 分鐘，過期請重新輸入 `/管理`。
+
+## 吃什麼（Google Maps）
+
+- 使用 Gemini 的 Google Maps grounding，**需要付費層金鑰**；免費層不提供。2026-12-22 查詢的官方價格為每月前 5,000 次免費，之後每 1,000 次搜尋查詢 $14，另計模型 token；一次指令可能產生多次搜尋查詢。
+- 不受 `/管理` 的搜尋開關影響。每人冷卻 30 秒、全 bot 每日 100 次（日本時間午夜重置）；計數在記憶體中，重啟或重載 `food` 會歸零。
+- 依 [Google 條款](https://ai.google.dev/gemini-api/terms)，Maps 結果只顯示給發問者，原文後緊接來源連結，不寫入資料庫或聊天記憶。因此「開投票」不會自動帶入店名，由使用者自己填寫。
+- 沒有 Maps 來源的回答會捨棄，不顯示可能編造的店名。
 
 ## 投票、提醒與揪團
 
@@ -177,7 +189,7 @@ python -m unittest discover -s tests -v
 nohup python -u bot.py > nohup.out 2>&1 &
 ```
 
-停止與重啟沿用目前主機的服務管理方式；`nohup` 部署請確認舊程序已停止。之後若只改 Cog，可用 `/reload extension:ai_chat`、`youtube`、`admin` 或 `community`。`bot.py`、套件或 `.env` 變更需重啟；JSON 設定及人格修改下次使用生效。更新 manifest 後需重啟或重載 community 以排入版本通知。
+停止與重啟沿用目前主機的服務管理方式；`nohup` 部署請確認舊程序已停止。之後若只改 Cog，可用 `/reload extension:ai_chat`、`youtube`、`admin`、`community` 或 `food`。`bot.py`、套件或 `.env` 變更需重啟；JSON 設定及人格修改下次使用生效。更新 manifest 後需重啟或重載 community 以排入版本通知。
 
 舊網頁管理模組已由 `cogs/admin.py` 取代，原本的 `ADMIN_HOST`、`ADMIN_PORT`、`ADMIN_TOKEN` 不再使用，也不再監聽 8080。
 

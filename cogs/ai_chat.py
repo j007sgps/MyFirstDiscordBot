@@ -81,16 +81,19 @@ class AIChat(commands.Cog):
         content = store["templates"].get(template_id, {}).get("content", "")
         return (content, template_id) if content else (self.read_default_persona(), "")
 
-    async def generate(self, system_instruction, contents, enable_search=None):
+    async def generate(self, system_instruction, contents, enable_search=None, enable_maps=False):
         if not self.client:
             raise ValueError("GEMINI_API_KEY 尚未設定")
         settings = load_settings()
         search = settings["ai_search_enabled"] if enable_search is None else enable_search
+        tools = [types.Tool(google_search=types.GoogleSearch())] if search else []
+        if enable_maps:
+            tools.append(types.Tool(google_maps=types.GoogleMaps()))
         config = types.GenerateContentConfig(
             system_instruction=system_instruction,
             max_output_tokens=settings["ai_max_output_tokens"],
             thinking_config=types.ThinkingConfig(thinking_level="low"),
-            tools=[types.Tool(google_search=types.GoogleSearch())] if search else None,
+            tools=tools or None,
         )
         async with self.request_slots:
             response = await asyncio.wait_for(self.client.aio.models.generate_content(
@@ -170,6 +173,7 @@ class AIChat(commands.Cog):
             "`/最新影片`：追蹤頻道的最新影片。\n"
             "`/隨意看`：從 RSS 最近影片隨機抽一支。\n"
             "`/最新貼文`：查看最新公開社群貼文。\n"
+            "`/吃什麼 地點:新宿 想吃:拉麵`：用 Google Maps 找店，只有你看得到，可接著開投票。\n"
             "`/投票 題目:今晚吃什麼 選項:拉麵,咖哩 截止:1小時`：按鈕投票、可改票。\n"
             "`/提醒 時間:30分鐘 內容:活動結束`：在此頻道用人格提醒你。\n"
             "`/我的提醒` / `/取消提醒 id:編號`：查看／取消自己的提醒。\n"
