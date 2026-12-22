@@ -62,9 +62,10 @@ class FallbackTests(unittest.IsolatedAsyncioTestCase):
         self.cog.send_notification = AsyncMock()
 
     def source(self, numbers, rss=None):
-        async def fetch(url, maximum):
+        async def fetch(url, maximum, language=None):
             if "feeds/videos.xml" in url:
                 raise rss or http_error()
+            self.assertEqual(language, "ja")  # original, not auto-translated, titles
             return page([lockup(number) for number in numbers]).encode()
         self.cog.fetch_bytes = fetch
 

@@ -60,10 +60,10 @@ class YouTubeTracker(commands.Cog):
     def apply_loop_interval(self):
         self.check_new_video.change_interval(minutes=load_settings()["youtube_check_minutes"])
 
-    async def fetch_bytes(self, url, maximum):
+    async def fetch_bytes(self, url, maximum, *, language=None):
         if self.session is None:
             raise RuntimeError("YouTube client 尚未啟動")
-        async with self.session.get(url) as response:
+        async with self.session.get(url, headers={"Accept-Language": language} if language else None) as response:
             response.raise_for_status()
             chunks = []
             size = 0
@@ -85,7 +85,7 @@ class YouTubeTracker(commands.Cog):
                 log.warning("YouTube RSS 無法使用（%s），改用公開上傳清單", signature)
                 self.rss_error = signature
             channel_id = settings["youtube_channel_id"]
-            data = await self.fetch_bytes(uploads_url(channel_id), 6 * 1024 * 1024)
+            data = await self.fetch_bytes(uploads_url(channel_id), 6 * 1024 * 1024, language="ja")
             entries = await asyncio.to_thread(parse_uploads_page, data.decode("utf-8", errors="replace"), channel_id)
             return feedparser.FeedParserDict(entries=entries, fallback=True)
         if self.rss_error:

@@ -13,7 +13,7 @@ class VideosUnavailable(ValueError):
 
 
 def uploads_url(channel_id):
-    # hl=ja keeps the tracked channel's original titles instead of auto-translations.
+    # Also request with Accept-Language: ja; otherwise titles come back auto-translated.
     return f"https://www.youtube.com/playlist?list=UU{channel_id[2:]}&hl=ja"
 
 
