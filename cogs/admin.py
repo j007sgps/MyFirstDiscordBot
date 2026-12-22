@@ -367,7 +367,7 @@ class AdminPanel(OwnerView):
         if action == "clear_memory":
             return await send_private(interaction, f"確定清除 <#{self.channel_id}> 的全部近期對話與摘要？", view=ConfirmView(self, "memory"))
         if action == "model":
-            return await send_private(interaction, "選擇下次呼叫使用的模型。搜尋另計費；gemini-4-hydrogen 是預設。", view=ModelView(self))
+            return await send_private(interaction, f"選擇下次呼叫使用的模型。搜尋另計費；{MODEL_CHOICES[0]} 是預設。", view=ModelView(self))
         if action == "role":
             return await send_private(interaction, "選擇通知身分組。Bot 需要標記該身分組的權限。", view=RoleView(self))
         if action == "memory":

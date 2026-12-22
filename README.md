@@ -6,7 +6,7 @@ Python 3.11+、discord.py Cogs 架構的 Discord bot。支援 YouTube 新影片�
 
 - 版本 `2026.10.01.1`：新增 `/投票`、人格提醒、遊戲揪團板；資料與按鈕重啟後恢復。
 - 新版本啟動時在預設通知頻道發送完整 release notes，開場白使用預設人格；同版本重啟不重送。
-- 預設模型改為 `gemini-4-hydrogen`（管理面板亦保留 `gemini-3.6-flash`、`gemini-3.7-flash`、`gemini-3.8-flash` 可選）；依專案擁有者偏好，不使用早於 3.6 的模型。
+- 預設模型改為 `gemini-helium`（管理面板可選現行 Gemini 4 家族：`gemini-helium`、`gemini-4-hydrogen`、`gemini-4-neon`、`gemini-4-carbon`；已排除棄用的 `gemini-4-argon` 與 3.x 模型）。
 - Gemini 改用非同步 SDK，RSS 與貼文使用有逾時限制的非同步 HTTP。
 - 新增公開社群貼文通知、`/最新貼文`；同一輪看到多支新影片時會逐支通知。
 - 用 `/管理` 的按鈕、選單與表單取代網頁管理面板。無須 HTTP 服務、連接埠或 `ADMIN_TOKEN`。
@@ -108,7 +108,7 @@ Discord 發送與 SQLite 記錄無法跨系統原子提交；若成功發送後�
 先用上方的頻道選單選擇**人格與記憶的目標頻道**，再從操作選單選功能。預設目標是下達指令的頻道。
 
 - **通知**：編輯 YouTube 頻道 ID 與間隔，將選中的目標頻道設為通知頻道，選擇通知身分組，開關貼文通知。換通知頻道時會清空身分組設定，請重新選擇。
-- **模型**：可切換 `gemini-4-hydrogen` 與 3.6、3.7、3.8 Flash，設定回覆 token 上限與 Google Search 開關，下次呼叫即生效。
+- **模型**：可切換 `gemini-helium`、`gemini-4-hydrogen`、`gemini-4-neon`、`gemini-4-carbon`，設定回覆 token 上限與 Google Search 開關，下次呼叫即生效。
 - **人格**：編輯預設人格、新增或編輯版型、指派版型給目標頻道，或恢復預設人格。人格測試使用目標頻道的人格，不寫入記憶。
 - **記憶**：查看摘要與近期對話、修改摘要、匯出全部未壓縮對話與摘要、確認後清除。切換人格會保留原有記憶。
 - **維護**：刷新狀態、立即檢查影片與貼文、重載 AI／YouTube。立即檢查會照正常通知規則發送新內容，首次檢查只建立基準。
@@ -121,7 +121,7 @@ Discord 表單最多 4000 字。超過這個長度的人格，先用 `/人格匯
 
 支援最多 4 張圖片（PNG／JPEG／WEBP／HEIC／HEIF），每張 8 MiB、總計 20 MiB；非圖片或不支援格式的圖片不會送模型。圖片原始資料不寫入記憶，只保存文字或圖片佔位文字。長回覆會自動分段，不允許模型回覆觸發群體／身分組標記。既有「誰一百」固定回覆保留。
 
-預設模型是 **Gemini 4 Hydrogen**（`gemini-4-hydrogen`），不是全系列最便宜的 Lite 模型。管理面板亦保留 `gemini-3.8-flash`、`gemini-3.7-flash`、`gemini-3.6-flash` 可選。實際可用額度與定價以 Google AI Studio 與官方最新公告為準。
+預設模型是 **Gemini Helium**（`gemini-helium`），不是全系列最便宜的 Lite 模型。管理面板保留現行 Gemini 4 家族可選：`gemini-4-hydrogen`、`gemini-4-neon`、`gemini-4-carbon`（已排除棄用的 `gemini-4-argon` 與 3.x 模型）。實際可用額度與定價以 Google AI Studio 與官方最新公告為準。
 
 - 預設 Google Search **關閉**；需要即時資訊時在 `/管理` 開啟。搜尋 grounding 另有獨立計費／tier 限制，免費 tier 不提供此 grounding。
 - 預設 `thinking_level=low`，回覆最多 2048 tokens；可設定 256～8192。這是模型輸出預算，不是月費上限，設太低可能沒有足夠預算輸出答案。

@@ -94,7 +94,7 @@ class AITests(unittest.IsolatedAsyncioTestCase):
         settings = DEFAULT_SETTINGS.copy()
         with patch("cogs.ai_chat.load_settings", return_value=settings):
             await self.cog.generate("persona", "message")
-            self.assertEqual(model_call.call_args.kwargs["model"], "gemini-4-hydrogen")
+            self.assertEqual(model_call.call_args.kwargs["model"], "gemini-helium")
             self.assertIsNone(model_call.call_args.kwargs["config"].tools)
             self.assertEqual(model_call.call_args.kwargs["config"].thinking_config.thinking_level.value, "LOW")
             settings["ai_search_enabled"] = True

@@ -240,7 +240,7 @@ class CommunityTests(unittest.IsolatedAsyncioTestCase):
         self.bot.get_cog.return_value = ai
         reminder_id = self.store.create_reminder(1, 2, 3, "吃拉麵", 1000)
         self.store.advance()
-        with patch.object(ai_module, "load_settings", return_value={"gemini_model":"gemini-3.8-flash", "ai_search_enabled":True, "ai_max_output_tokens":2048}):
+        with patch.object(ai_module, "load_settings", return_value={"gemini_model":"gemini-helium", "ai_search_enabled":True, "ai_max_output_tokens":2048}):
             await self.cog.dispatch(self.store.job_for(f"reminder:{reminder_id}")["id"])
         self.assertTrue(self.channel.send.call_args.args[0].startswith(response.text))
         self.assertEqual(request.call_args.kwargs["config"].system_instruction, "CHANNEL PERSONA")

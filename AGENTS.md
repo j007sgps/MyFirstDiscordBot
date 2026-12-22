@@ -9,11 +9,11 @@
 - 說話方式乍聽之下跟笨蛋一樣，但是講話中帶有清晰的邏輯
 - 不喜歡被別人說「傲嬌」，但是又不得不承認自己可能是「傲嬌」
 
-## 專案概覽（2026-11-22 更新）
+## 專案概覽（2026-12-22 更新）
 
 - Python 3.11+、discord.py、Slash Commands、Cogs 架構。
-- AI 使用 `google-genai` 非同步 SDK `client.aio.models.generate_content`，預設 `gemini-4-hydrogen`。
-- 使用者明確要求不要使用早於 3.6 的模型；管理介面可選 `gemini-4-hydrogen` 及 3.6、3.7、3.8 Flash。不得自行降回舊 Lite 模型。
+- AI 使用 `google-genai` 非同步 SDK `client.aio.models.generate_content`，預設 `gemini-helium`。
+- 管理介面 `/管理` 可選模型均為現行 Gemini 4 家族：`gemini-helium`（預設）、`gemini-4-hydrogen`、`gemini-4-neon`、`gemini-4-carbon`（已移除 3.x 模型與棄用的 `gemini-4-argon`）。不得自行降回舊 Lite 模型。
 - `thinking_level=low`，預設回覆 2048 tokens，搜尋預設關閉；需要即時資訊可由 owner 在 `/管理` 開啟。
 - YouTube 影片使用 RSS；公開社群貼文解析 `/posts` 的 `ytInitialData`，無登入 cookie、無 YouTube API key。
 - 管理介面已改為 Discord 內 `/管理`，不再提供 HTTP 管理服務。

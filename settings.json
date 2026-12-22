@@ -4,7 +4,7 @@
   "discord_role_id": 1485643846845993061,
   "youtube_check_minutes": 5,
   "youtube_posts_enabled": true,
-  "gemini_model": "gemini-4-hydrogen",
+  "gemini_model": "gemini-helium",
   "ai_search_enabled": false,
   "ai_max_output_tokens": 2048
 }

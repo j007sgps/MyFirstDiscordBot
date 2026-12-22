@@ -17,22 +17,22 @@ from cogs.ai_chat import AIChat
 
 class ConfigTests(unittest.TestCase):
     def test_invalid_intervals_models_boolean_and_ids(self):
-        for change in ({"youtube_check_minutes": float("nan")}, {"youtube_check_minutes": 0}, {"youtube_check_minutes": float("inf")}, {"discord_channel_id": True}, {"youtube_channel_id": "../bad"}, {"gemini_model": "unknown"}, {"ai_search_enabled": "false"}):
+        for change in ({"youtube_check_minutes": float("nan")}, {"youtube_check_minutes": 0}, {"youtube_check_minutes": float("inf")}, {"discord_channel_id": True}, {"youtube_channel_id": "../bad"}, {"gemini_model": "unknown"}, {"gemini_model": "gemini-3.8-flash"}, {"gemini_model": "gemini-4-argon"}, {"ai_search_enabled": "false"}):
             with self.subTest(change=change), self.assertRaises((ValueError, TypeError)):
                 config.validate_settings(change)
-        self.assertEqual(config.DEFAULT_SETTINGS["gemini_model"], "gemini-4-hydrogen")
-        for model in ("gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"):
+        self.assertEqual(config.DEFAULT_SETTINGS["gemini_model"], "gemini-helium")
+        for model in ("gemini-helium", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"):
             self.assertEqual(config.validate_settings({"gemini_model": model})["gemini_model"], model)
 
     def test_save_preserves_new_settings_and_does_not_replace_on_invalid_input(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.json"
             with patch("config.SETTINGS_PATH", path):
-                config.save_settings({"ai_search_enabled": True, "gemini_model": "gemini-3.7-flash"})
+                config.save_settings({"ai_search_enabled": True, "gemini_model": "gemini-4-neon"})
                 config.save_settings({"youtube_check_minutes": 10})
                 saved = config.load_settings()
                 self.assertTrue(saved["ai_search_enabled"])
-                self.assertEqual(saved["gemini_model"], "gemini-3.7-flash")
+                self.assertEqual(saved["gemini_model"], "gemini-4-neon")
                 original = path.read_bytes()
                 with self.assertRaises(ValueError):
                     config.save_settings({"youtube_check_minutes": -1})
@@ -86,6 +86,12 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
             self.assertLessEqual(len(modal.to_dict()["components"]), 5)
         self.assertEqual({cmd.name for cmd in self.bot.tree.get_commands()}, {"管理", "人格匯入", "人格匯出", "help", "說明", "memory", "記憶", "forget", "忘記"})
         self.assertLess(len(self.panel.embed()), 6000)
+        model_view = ModelView(self.panel)
+        model_select = next(child for child in model_view.children if isinstance(child, discord.ui.Select))
+        self.assertEqual([option.value for option in model_select.options], list(config.MODEL_CHOICES))
+        model_interaction = self.interaction()
+        await self.panel.run_action(model_interaction, "model")
+        self.assertIn("gemini-helium", model_interaction.response.send_message.call_args.args[0])
 
     async def test_owner_is_checked_on_views_and_modal_not_only_command(self):
         interaction = self.interaction(9)
