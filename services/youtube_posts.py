@@ -58,7 +58,7 @@ def text_value(value):
     return value.get("simpleText", "") or "".join(_resolve_run_text(run) for run in value.get("runs", []))
 
 
-def parse_posts_page(html, channel_id):
+def page_data(html):
     match = re.search(r'(?:var\s+ytInitialData\s*=|window\["ytInitialData"\]\s*=|ytInitialData\s*=)\s*', html)
     if not match:
         raise PostsUnavailable("YouTube 沒有回傳貼文資料，可能是同意頁或存取限制")
@@ -66,6 +66,11 @@ def parse_posts_page(html, channel_id):
         data, _ = json.JSONDecoder().raw_decode(html[match.end():])
     except ValueError:
         raise PostsUnavailable("YouTube 貼文資料格式已變更") from None
+    return data
+
+
+def parse_posts_page(html, channel_id):
+    data = page_data(html)
     tabs = [node["tabRenderer"] for node in walk(data) if "tabRenderer" in node]
     selected = next((tab for tab in tabs if tab.get("selected")), None)
     if not selected:

@@ -9,6 +9,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from dotenv import load_dotenv
 from config import BASE_DIR, CHAT_DB_PATH, BOT_STATE_DB_PATH
+from services.logs import build_log_handler
 from services.messages import send_private
 
 # ============== 初始化設定 ==============
@@ -155,4 +156,6 @@ async def command_error(interaction: discord.Interaction, error: app_commands.Ap
 if __name__ == "__main__":
     if not TOKEN:
         raise SystemExit("缺少 DISCORD_TOKEN，請在專案 .env 中設定後再啟動。")
-    bot.run(TOKEN)
+    for name in ("httpx", "httpcore", "google_genai"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+    bot.run(TOKEN, log_handler=build_log_handler(BASE_DIR / "logs"), root_logger=True)

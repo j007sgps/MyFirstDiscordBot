@@ -25,8 +25,12 @@ class NotificationState:
         with self.connect() as conn:
             return {row[0] for row in conn.execute("SELECT item_id FROM youtube_items WHERE channel_id=? AND source=?", (channel_id, source))}
 
-    def prepare(self, channel_id, source, items):
-        """Return unknown entries, newest first. Cold snapshots are never sent."""
+    def prepare(self, channel_id, source, items, *, above_known_only=False):
+        """Return unknown entries, newest first. Cold snapshots are never sent.
+
+        above_known_only is for the fallback list, which reaches further back than
+        RSS: only entries listed above the newest known one count as new.
+        """
         with self.connect() as conn:
             initialized = conn.execute("SELECT 1 FROM youtube_sources WHERE channel_id=? AND source=?", (channel_id, source)).fetchone()
             if not initialized:
@@ -40,6 +44,11 @@ class NotificationState:
                 conn.executemany("INSERT OR IGNORE INTO youtube_items(channel_id, source, item_id, status) VALUES (?, ?, ?, 'baseline')", [(channel_id, source, item.id) for item in baseline])
                 conn.execute("INSERT INTO youtube_sources(channel_id, source) VALUES (?, ?)", (channel_id, source))
             known = {row[0] for row in conn.execute("SELECT item_id FROM youtube_items WHERE channel_id=? AND source=?", (channel_id, source))}
+        if above_known_only:
+            anchor = next((index for index, item in enumerate(items) if item.id in known), None)
+            if anchor is None:
+                raise ValueError("備援清單找不到已知影片，為避免誤發舊片，等待 RSS 恢復")
+            items = items[:anchor]
         return [item for item in items if item.id not in known]
 
     def delivered(self, channel_id, source, item):

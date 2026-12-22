@@ -12,8 +12,14 @@ from discord.ext import commands, tasks
 from config import BOT_STATE_DB_PATH, get_youtube_rss_url, load_settings
 from services.notification_state import NotificationState
 from services.youtube_posts import parse_posts_page
+from services.youtube_videos import parse_uploads_page, uploads_url
 
 log = logging.getLogger(__name__)
+REPEAT_LOG_EVERY = 12  # 同一錯誤連續發生時，預設約每小時留一行。
+
+
+def error_signature(error):
+    return f"{type(error).__name__} {getattr(error, 'status', '')}".strip()
 
 
 class YouTubeTracker(commands.Cog):
@@ -23,11 +29,15 @@ class YouTubeTracker(commands.Cog):
         self.state = NotificationState(self.db_path)
         self.session = None
         self.check_lock = asyncio.Lock()
+        self.rss_error = ""
+        self.logged_errors = {}
         self.health = {source: {"last_check": "", "last_success": "", "error": "", "failures": 0} for source in ("videos", "posts")}
 
     async def cog_load(self):
         self.session = aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=25),
+            # YouTube 偶爾送出超過 aiohttp 預設 8190 bytes 的安全標頭。
+            max_line_size=65536, max_field_size=65536,
             headers={"User-Agent": "Mozilla/5.0 (compatible; VibeBot/1.0)", "Accept-Language": "en-US,en;q=0.9"},
         )
         self.apply_loop_interval()
@@ -65,6 +75,25 @@ class YouTubeTracker(commands.Cog):
         return b"".join(chunks)
 
     async def parse_feed(self, settings=None):
+        """優先使用 RSS；失敗時改讀公開上傳清單並標記 fallback。"""
+        settings = settings or load_settings()
+        try:
+            feed = await self.fetch_rss(settings)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as error:
+            signature = error_signature(error)
+            if signature != self.rss_error:
+                log.warning("YouTube RSS 無法使用（%s），改用公開上傳清單", signature)
+                self.rss_error = signature
+            channel_id = settings["youtube_channel_id"]
+            data = await self.fetch_bytes(uploads_url(channel_id), 6 * 1024 * 1024)
+            entries = await asyncio.to_thread(parse_uploads_page, data.decode("utf-8", errors="replace"), channel_id)
+            return feedparser.FeedParserDict(entries=entries, fallback=True)
+        if self.rss_error:
+            log.warning("YouTube RSS 已恢復")
+            self.rss_error = ""
+        return feed
+
+    async def fetch_rss(self, settings):
         data = await self.fetch_bytes(get_youtube_rss_url(settings), 2 * 1024 * 1024)
         feed = await asyncio.to_thread(feedparser.parse, data)
         if not feed.entries:
@@ -116,13 +145,18 @@ class YouTubeTracker(commands.Cog):
         health = self.health[source]
         health["last_check"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         try:
-            items = (await self.parse_feed(settings)).entries if source == "videos" else await self.fetch_posts(settings)
+            fallback = False
+            if source == "videos":
+                feed = await self.parse_feed(settings)
+                items, fallback = feed.entries, bool(getattr(feed, "fallback", False))
+            else:
+                items = await self.fetch_posts(settings)
             # Do not deliver a stale in-flight fetch to a newly configured destination.
             active = load_settings()
             watched = ("youtube_channel_id", "discord_channel_id", "discord_role_id", "youtube_posts_enabled")
             if any(active[key] != settings[key] for key in watched):
                 return {"sent": 0, "note": "設定在檢查期間已變更，下次重新檢查"}
-            pending = self.state.prepare(settings["youtube_channel_id"], source, items)
+            pending = self.state.prepare(settings["youtube_channel_id"], source, items, above_known_only=fallback)
             sent = 0
             for item in reversed(pending):
                 active = load_settings()
@@ -131,6 +165,7 @@ class YouTubeTracker(commands.Cog):
                 await self.send_notification(source, item, settings)
                 self.state.delivered(settings["youtube_channel_id"], source, item)
                 sent += 1
+            self.logged_errors.pop(source, None)
             health.update(last_success=health["last_check"], error="", failures=0)
             return {"sent": sent, "visible": len(items)}
         except Exception as error:
@@ -143,7 +178,12 @@ class YouTubeTracker(commands.Cog):
                 health["error"] = "Discord 通知頻道權限不足"
             else:
                 health["error"] = f"{type(error).__name__}：檢查或傳送失敗，詳細資訊見伺服器日誌"
-            log.exception("YouTube %s 檢查失敗", source)
+            signature = error_signature(error)
+            if self.logged_errors.get(source) != signature:
+                self.logged_errors[source] = signature
+                log.exception("YouTube %s 檢查失敗", source)
+            elif health["failures"] % REPEAT_LOG_EVERY == 0:
+                log.warning("YouTube %s 仍然失敗（%s），已連續 %s 次", source, signature, health["failures"])
             return {"error": health["error"]}
 
     async def check_all_once(self):
@@ -185,7 +225,7 @@ class YouTubeTracker(commands.Cog):
     async def latest_video(self, interaction: discord.Interaction):
         await self.send_video_command(interaction)
 
-    @app_commands.command(name="隨意看", description="從 RSS 最近影片隨機抽一支。")
+    @app_commands.command(name="隨意看", description="從最近影片隨機抽一支。")
     async def random_video(self, interaction: discord.Interaction):
         await self.send_video_command(interaction, random_choice=True)
 

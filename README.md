@@ -4,6 +4,7 @@ Python 3.11+、discord.py Cogs 架構的 Discord bot。支援 YouTube 新影片�
 
 ## 本次更新（2026-12-22）
 
+- YouTube RSS 失敗時自動改讀公開上傳清單；修正貼文回應標頭過長造成的失敗；日誌改為自動輪替。
 - 版本 `2026.12.22.1`：新增 `/吃什麼`，用 Google Maps 找真實店家，並可接著開投票。
 
 ## 先前更新（2026-10-01）
@@ -186,8 +187,10 @@ AI 記憶以**頻道共享**，不以個別使用者隔離。每 30 筆紀錄（
 git pull
 python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
-nohup python -u bot.py > nohup.out 2>&1 &
+nohup python -u bot.py >> nohup.out 2>&1 &
 ```
+
+執行日誌在 `logs/bot.log`，每檔 2 MiB、保留 5 份舊檔自動輪替；`nohup.out` 只剩啟動訊息與未攔截的錯誤。相同的 YouTube 錯誤連續發生時只留一次完整 traceback，之後每 12 次留一行。
 
 停止與重啟沿用目前主機的服務管理方式；`nohup` 部署請確認舊程序已停止。之後若只改 Cog，可用 `/reload extension:ai_chat`、`youtube`、`admin`、`community` 或 `food`。`bot.py`、套件或 `.env` 變更需重啟；JSON 設定及人格修改下次使用生效。更新 manifest 後需重啟或重載 community 以排入版本通知。
 

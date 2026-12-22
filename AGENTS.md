@@ -32,6 +32,8 @@
 - `cogs/admin.py`：owner 私人面板，通知目標、角色、人設編輯／指派／測試、模型、搜尋、記憶查看／編輯／匯出／確認清除、立即檢查及熱重載。另有 `/人格匯入`、`/人格匯出`。
 - `services/memory.py`：SQLite 記憶交易、舊 schema migration、最舊未壓縮批次、版本檢查與精確刪除。
 - `services/notification_state.py`：每個 YouTube 頻道／來源的初始基準、去重紀錄及舊影片狀態相容。
+- `services/youtube_videos.py`：RSS 失敗時的備援，解析公開上傳清單（`playlist?list=UU…`）；未知結構丟 `VideosUnavailable`。
+- `services/logs.py`：`logs/bot.log` 輪替設定（2 MiB × 6）。
 - `services/youtube_posts.py`：公開貼文 parser，驗證選中的是貼文分頁；未知結構丟 `PostsUnavailable`，不當作成功空列表。
 - `cogs/community.py`：持久活動 View、投票、提醒、揪團、版本通知；5 秒排程、資源鎖、逐段通知重試。load/unload 負責 View 及 loop 恢復／停止。
 - `cogs/food.py`：`/吃什麼`，經 `AIChat.generate(enable_maps=True)` 使用 Google Maps grounding；冷卻、每日上限、來源顯示與投票表單。
@@ -77,6 +79,7 @@ Owner：`/管理`、`/人格匯入`、`/人格匯出`、`/memory`、`/記憶`、
 - `youtube_items`：每個 source／channel／item ID，區分 `baseline` 與 `sent`。
 - 冷啟動來源建立基準、不發舊內容；舊影片表若在目前 RSS 找得到錨點，只對錨點與更舊項目建基準，保留新影片待送。
 - 同 ID 貼文修改不重送；傳送成功才記錄，不可在送出前標記已送。
+- 備援清單比 RSS 長，只有排在最新已知影片之前的項目才算新片；找不到已知影片時報錯不發送，不可改成直接比對未知 ID，否則會洗出舊片。
 - 手動／定期檢查共用鎖；影片與貼文來源獨立失敗。定期任務不因單次錯誤永久停掉。
 - 設定在抓取或發送期間改變時，停止舊設定的後續發送，下輪重新檢查。
 - 來源只含近期 RSS／第一頁貼文，長時間離線可能漏掉來源窗口外的內容；新出現在窗口的未見過舊貼文也可能通知。不要宣稱有完整歷史補發能力。
@@ -134,6 +137,7 @@ python bot.py
 
 - Project：`makecom-459608`；VM：`instance-20260331-134501`；zone：`us-central1-a`。
 - 執行使用者：`j007sgps`；專案：`/home/j007sgps/MyFirstDiscordBot`；Python：`venv/bin/python`。
+- 日誌在 `logs/bot.log`；舊 `nohup.out` 備份於 `/home/j007sgps/vibe-backups/logs/`。
 - 目前使用 nohup，更新前以精確 argv／cwd／uid 確認 bot PID，停止舊程序後才啟動新程序，禁止廣泛 pkill 或同時跑兩個 bot。
 - `.env`、兩個 DB、`settings.json`、`personas.json`、`shachiku.md` 先備份到 `/home/j007sgps/vibe-backups/<時間>`；SQLite 使用 backup API，備份機密檔案權限 600、目錄 700。
 - 遠端 settings／personas 可由 Discord 修改，git pull 不可覆蓋這些執行時資料。2026-10-01 部署前 AI 搜尋已由使用者開啟，勿用本機預設關閉值覆蓋。

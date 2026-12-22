@@ -73,7 +73,8 @@ class PollingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("error", result["posts"])
         self.assertNotIn("new", self.cog.state.known_ids(self.settings["youtube_channel_id"], "videos"))
         self.cog.send_notification = AsyncMock()
-        with self.assertLogs("cogs.youtube", level="ERROR"):
+        # The unchanged posts error was already logged with its traceback.
+        with self.assertNoLogs("cogs.youtube", level="ERROR"):
             result = await self.cog.check_all_once()
         self.assertEqual(result["videos"]["sent"], 1)
         self.assertEqual(self.cog.health["videos"]["failures"], 0)

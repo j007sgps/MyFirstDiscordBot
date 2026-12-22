@@ -3,6 +3,7 @@ __pycache__/
 venv/
 .venv/
 nohup.out
+logs/
 chat_history.db
 bot_state.db
 *.db-journal
