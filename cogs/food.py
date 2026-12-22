@@ -1,17 +1,21 @@
-"""/吃什麼：以 Google Maps grounding 找真實店家。
+"""找店：/吃什麼（私人，Maps grounding）與聊天 mention（公開，Places API）。
 
-Google 條款限制 Maps 結果只能顯示給發問者、不可修改／穿插或匯出，所以結果
+Gemini API 條款限制 Maps grounding 結果只能顯示給發問者、不可修改／穿插或匯出，所以結果
 一律私人回覆、原文照登並緊接來源，不寫 DB、聊天記憶或日誌；投票店名由使用者自己填。
 """
+import asyncio
 import logging
+import os
 import time
 from datetime import datetime
 
+import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 from services.messages import send_private, split_message
+from services.places import PlacesError, PlacesUsage, place_line, search_places
 from services.time_input import JST, parse_time, poll_options
 
 log = logging.getLogger(__name__)
@@ -68,7 +72,7 @@ class FoodPollModal(discord.ui.Modal, title="開投票決定吃哪間"):
     def __init__(self, cog, place):
         super().__init__(timeout=600)
         self.cog = cog
-        self.question = discord.ui.TextInput(label="投票題目", default=f"{place}吃什麼？", max_length=200)
+        self.question = discord.ui.TextInput(label="投票題目", default=f"{place}吃什麼？" if place else "要吃哪間？", max_length=200)
         self.options = discord.ui.TextInput(label="店名（2～10 個，一行一個）", style=discord.TextStyle.paragraph, placeholder="填你想讓大家選的店", max_length=700)
         self.deadline = discord.ui.TextInput(label="截止時間", default="1小時", max_length=40)
         for item in (self.question, self.options, self.deadline):
@@ -107,12 +111,69 @@ class FoodView(discord.ui.View):
         await interaction.response.send_modal(FoodPollModal(self.cog, self.place))
 
 
+class PublicPollView(discord.ui.View):
+    """公開清單的按鈕；固定 custom_id，重啟後仍有效。"""
+    def __init__(self, cog):
+        super().__init__(timeout=None)
+        self.cog = cog
+
+    @discord.ui.button(label="開投票", emoji="🗳️", style=discord.ButtonStyle.primary, custom_id="vibe:food:poll")
+    async def open_poll(self, interaction, button):
+        await interaction.response.send_modal(FoodPollModal(self.cog, ""))
+
+
 class Food(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.last_used = {}
         self.day = None
         self.used_today = 0
+        self.places_key = os.getenv("GOOGLE_PLACES_API_KEY", "").strip()
+        self.session = None
+        self.usage = None
+        self.last_places = {}
+        self.public_view = None
+
+    async def cog_load(self):
+        self.usage = PlacesUsage()
+        self.session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15))
+        self.public_view = PublicPollView(self)
+        self.bot.add_view(self.public_view)
+
+    async def cog_unload(self):
+        if self.public_view:
+            self.public_view.stop()
+        if self.session:
+            await self.session.close()
+
+    @property
+    def chat_ready(self):
+        return bool(self.places_key and self.session)
+
+    async def find_for_chat(self, user_id, args):
+        """回傳 (開場白, embed, 記憶文字)；可直接顯示給使用者的問題以 ValueError 表示。"""
+        values = {key: str(args.get(key) or "").strip() for key in ("query", "language", "place", "craving", "opening")}
+        if not values["query"] or not values["place"]:
+            raise ValueError("你在哪裡呀？告訴我地點，我才能幫你找店！")
+        now = time.time()
+        wait = self.last_places.get(user_id, 0) + COOLDOWN_SECONDS - now
+        if wait > 0:
+            raise ValueError(f"才剛查過耶，{int(wait) + 1} 秒後再來。")
+        self.usage.reserve(now)
+        self.last_places = {key: used for key, used in self.last_places.items() if now - used < COOLDOWN_SECONDS}
+        self.last_places[user_id] = now
+        try:
+            places = await search_places(self.session, self.places_key, values["query"], values["language"])
+        except (PlacesError, aiohttp.ClientError, asyncio.TimeoutError):
+            log.exception("公開找店失敗")
+            raise ValueError("Google Maps 暫時查不到，請稍後再試，或改用 `/吃什麼`。") from None
+        if not places:
+            raise ValueError("Google Maps 沒有找到符合的店，換個地點或想吃的東西再試試！")
+        opening = values["opening"][:300] or "幫你找來了！"
+        # 店家資料由程式直接排版；不可交給 AI 改寫，也不可寫進記憶。
+        embed = discord.Embed(description="**Google Maps**\n\n" + "\n\n".join(place_line(place) for place in places), color=0xF0AD4E)
+        embed.set_footer(text="營業狀態為查詢當下，出發前請點店名確認。")
+        return opening, embed, f"{opening}\n（系統已在頻道顯示「{values['place'][:50]}」的「{values['craving'][:50]}」店家清單，內容不在記憶中）"
 
     def reserve(self, user_id, now=None):
         """檢查冷卻與每日上限；記在程序記憶體，重啟／重載後歸零。"""

@@ -11,6 +11,7 @@ from google import genai
 from google.genai import types
 
 from config import CHAT_DB_PATH, PERSONA_PATH, load_persona_store, load_settings
+from services.food_function import FIND_RESTAURANTS
 from services.memory import MemoryStore
 from services.messages import split_message, send_private
 
@@ -81,7 +82,7 @@ class AIChat(commands.Cog):
         content = store["templates"].get(template_id, {}).get("content", "")
         return (content, template_id) if content else (self.read_default_persona(), "")
 
-    async def generate(self, system_instruction, contents, enable_search=None, enable_maps=False):
+    async def generate(self, system_instruction, contents, enable_search=None, enable_maps=False, functions=None):
         if not self.client:
             raise ValueError("GEMINI_API_KEY 尚未設定")
         settings = load_settings()
@@ -89,16 +90,25 @@ class AIChat(commands.Cog):
         tools = [types.Tool(google_search=types.GoogleSearch())] if search else []
         if enable_maps:
             tools.append(types.Tool(google_maps=types.GoogleMaps()))
+        tool_config = None
+        if functions:
+            # Gemini 規定內建工具與自訂 function 並用時必須開啟此旗標。
+            tool_config = types.ToolConfig(include_server_side_tool_invocations=True) if tools else None
+            tools.append(types.Tool(function_declarations=functions))
         config = types.GenerateContentConfig(
             system_instruction=system_instruction,
             max_output_tokens=settings["ai_max_output_tokens"],
             thinking_config=types.ThinkingConfig(thinking_level="low"),
             tools=tools or None,
+            tool_config=tool_config,
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True) if functions else None,
         )
         async with self.request_slots:
             response = await asyncio.wait_for(self.client.aio.models.generate_content(
                 model=settings["gemini_model"], contents=contents, config=config,
             ), timeout=65)
+        if functions and getattr(response, "function_calls", None):
+            return response
         if not (getattr(response, "text", None) or "").strip():
             raise ValueError("模型沒有回傳文字，可能受到內容限制")
         return response
@@ -174,6 +184,7 @@ class AIChat(commands.Cog):
             "`/隨意看`：從 RSS 最近影片隨機抽一支。\n"
             "`/最新貼文`：查看最新公開社群貼文。\n"
             "`/吃什麼 地點:新宿 想吃:拉麵`：用 Google Maps 找店，只有你看得到，可接著開投票。\n"
+            "`@我 我人在新宿想吃拉麵`：直接在頻道公開列出 Google Maps 店家。\n"
             "`/投票 題目:今晚吃什麼 選項:拉麵,咖哩 截止:1小時`：按鈕投票、可改票。\n"
             "`/提醒 時間:30分鐘 內容:活動結束`：在此頻道用人格提醒你。\n"
             "`/我的提醒` / `/取消提醒 id:編號`：查看／取消自己的提醒。\n"
@@ -274,7 +285,23 @@ class AIChat(commands.Cog):
                             raise ValueError("圖片超過大小限制")
                         contents.append(types.Part.from_bytes(data=image_bytes, mime_type=mime))
                     instruction, _ = self.get_persona_for_channel(channel_id)
-                    response = await self.generate(instruction, contents)
+                    food = self.bot.get_cog("Food")
+                    if food and food.chat_ready:
+                        response = await self.generate(instruction, contents, functions=[FIND_RESTAURANTS])
+                    else:
+                        response = await self.generate(instruction, contents)
+                    call = next((item for item in getattr(response, "function_calls", None) or [] if item.name == FIND_RESTAURANTS.name), None)
+                    if call:
+                        try:
+                            opening, embed, memory_text = await food.find_for_chat(message.author.id, call.args or {})
+                        except ValueError as error:
+                            await self.send_chunked_reply(message, str(error))
+                            return
+                        await message.reply(opening, embed=embed, view=food.public_view, mention_author=False, allowed_mentions=discord.AllowedMentions.none())
+                        self.memory.add_turn(channel_id, message.author.id, user_text or "(傳送了圖片)", self.bot.user.id, memory_text, display_name=message.author.display_name)
+                        self.last_error = ""
+                        self.schedule_compression(channel_id)
+                        return
                     reply_text = response.text.strip()
                 await self.send_chunked_reply(message, reply_text)
                 # Failed model calls/delivery must not leave an unmatched user turn.

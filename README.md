@@ -4,6 +4,7 @@ Python 3.11+、discord.py Cogs 架構的 Discord bot。支援 YouTube 新影片�
 
 ## 本次更新（2026-12-22）
 
+- 版本 `2026.12.22.2`：@bot 說「我人在新宿想吃拉麵」即可公開列出店家。
 - YouTube RSS 失敗時自動改讀公開上傳清單；修正貼文回應標頭過長造成的失敗；日誌改為自動輪替。
 - 版本 `2026.12.22.1`：新增 `/吃什麼`，用 Google Maps 找真實店家，並可接著開投票。
 
@@ -51,6 +52,7 @@ Python 3.11+、discord.py Cogs 架構的 Discord bot。支援 YouTube 新影片�
    ```env
    DISCORD_TOKEN=你的DiscordBotToken
    GEMINI_API_KEY=你的GeminiAPIKey
+   GOOGLE_PLACES_API_KEY=選填，聊天公開找店用
    ```
 
 5. 啟動：
@@ -96,6 +98,13 @@ Owner 指 Discord application 的擁有者／discord.py 判定的 owner，**不�
 - 不受 `/管理` 的搜尋開關影響。每人冷卻 30 秒、全 bot 每日 100 次（日本時間午夜重置）；計數在記憶體中，重啟或重載 `food` 會歸零。
 - 依 [Google 條款](https://ai.google.dev/gemini-api/terms)，Maps 結果只顯示給發問者，原文後緊接來源連結，不寫入資料庫或聊天記憶。因此「開投票」不會自動帶入店名，由使用者自己填寫。
 - 沒有 Maps 來源的回答會捨棄，不顯示可能編造的店名。
+
+## 聊天找店（Places API）
+
+- @bot 說出地點與想吃的東西，Gemini 以 function calling 判斷是否要找店，再由程式呼叫 Google Places API (New) Text Search，公開列出最多 5 間。閒聊食物不會觸發；沒說地點會反問。
+- 需要 `GOOGLE_PLACES_API_KEY`（GCP 啟用 Places API (New)，金鑰限制為只能使用該 API）；未設定時聊天照舊。
+- 使用 Text Search Enterprise 欄位：2026-12-22 查詢的官方價格為每月前 1,000 次免費，之後每 1,000 次 $35。每日上限 30 次存於 `bot_state.db`，重啟不歸零；每人冷卻 30 秒。
+- 依 Google Maps Platform 條款，店家資料不交給 AI 改寫、不寫入資料庫、記憶或日誌；記憶只留「查了哪裡的什麼」。
 
 ## 投票、提醒與揪團
 

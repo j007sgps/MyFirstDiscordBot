@@ -37,6 +37,7 @@
 - `services/youtube_posts.py`：公開貼文 parser，驗證選中的是貼文分頁；未知結構丟 `PostsUnavailable`，不當作成功空列表。
 - `cogs/community.py`：持久活動 View、投票、提醒、揪團、版本通知；5 秒排程、資源鎖、逐段通知重試。load/unload 負責 View 及 loop 恢復／停止。
 - `cogs/food.py`：`/吃什麼`，經 `AIChat.generate(enable_maps=True)` 使用 Google Maps grounding；冷卻、每日上限、來源顯示與投票表單。
+- `services/places.py`：Places API (New) 查詢、欄位、排版與每日次數（`bot_state.db` 的 `places_usage`）。`services/food_function.py` 是 Gemini function 宣告，流程在 `cogs/food.py`。
 - `services/community_store.py`：在既有 `bot_state.db` 新增活動、參加者、提醒、outbox 與 release 表，SQLite 交易保護票數與名額。
 - `services/time_input.py`：時間解析；未指定時區使用 JST，最少一分鐘、提醒／投票最長 30 天、揪團 90 天。
 - `release.json`、`releases/*.md`：版本 manifest 與 UTF-8 版本說明；發布新版本需兩者一起更新。
@@ -103,6 +104,8 @@ Owner：`/管理`、`/人格匯入`、`/人格匯出`、`/memory`、`/記憶`、
 
 - Google Maps grounding 條款限制結果只能顯示給發問者：回覆必須 ephemeral，原文不可改寫或穿插內容，來源緊接在後；結果不可寫入 DB、記憶或日誌，也不可自動帶入公開投票。改動前重讀 Gemini API 條款。
 - 日文店名靠 prompt 要求以當地語言搜尋；2026-12-22 實測 `retrieval_config.language_code` 不影響結果，Maps 來源標題仍可能是英文，不可改寫。
+- 聊天 mention 的公開找店必須用 Places API，不可改用 Maps grounding。Places 內容只由程式排版，不可交給 AI 改寫，也不可寫入 DB、記憶、日誌或預填投票；加欄位前先確認 SKU 價格。
+- Google 搜尋與自訂 function 並用時需 `include_server_side_tool_invocations=True`。
 - 沒有 Maps 來源就不顯示模型文字，避免編造店家。需付費層金鑰；30 秒個人冷卻與每日 100 次上限只存在記憶體。
 
 ### 一般維護
@@ -128,7 +131,7 @@ python -m unittest discover -s tests -v
 python bot.py
 ```
 
-必要機密：`DISCORD_TOKEN`、`GEMINI_API_KEY`。缺少 Gemini key 時其餘功能仍載入；缺少 Discord token 時主程式提示後退出。
+必要機密：`DISCORD_TOKEN`、`GEMINI_API_KEY`；選填 `GOOGLE_PLACES_API_KEY`（聊天公開找店）。缺少 Gemini key 時其餘功能仍載入；缺少 Discord token 時主程式提示後退出。
 
 部署第一次需要完整重啟（更新了 bot.py／載入模組）；Cog 後續修改可 `/reload extension:ai_chat`、`youtube`、`admin`、`community`、`food`。套件／.env／主程式修改需重啟。注意備份資料庫並保持單一程序。
 

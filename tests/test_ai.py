@@ -25,7 +25,7 @@ class AITests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.directory.cleanup)
         memory = MemoryStore(Path(self.directory.name) / "chat.db")
         self.user = SimpleNamespace(id=99)
-        self.bot = SimpleNamespace(user=self.user, get_channel=lambda _: None, get_user=lambda _: None)
+        self.bot = SimpleNamespace(user=self.user, get_channel=lambda _: None, get_user=lambda _: None, get_cog=lambda _: None)
         with patch("cogs.ai_chat.MemoryStore", return_value=memory), patch("cogs.ai_chat.os.getenv", return_value=None):
             self.cog = AIChat(self.bot)
         self.cog.send_chunked_reply = AsyncMock()

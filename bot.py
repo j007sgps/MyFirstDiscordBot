@@ -158,4 +158,6 @@ if __name__ == "__main__":
         raise SystemExit("缺少 DISCORD_TOKEN，請在專案 .env 中設定後再啟動。")
     for name in ("httpx", "httpcore", "google_genai"):
         logging.getLogger(name).setLevel(logging.WARNING)
+    # 工具呼叫的非文字 parts 屬正常情況，不需每次警告。
+    logging.getLogger("google_genai.types").setLevel(logging.ERROR)
     bot.run(TOKEN, log_handler=build_log_handler(BASE_DIR / "logs"), root_logger=True)
