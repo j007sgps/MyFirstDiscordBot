@@ -162,12 +162,19 @@ class Food(commands.Cog):
         self.usage.reserve(now)
         self.last_places = {key: used for key, used in self.last_places.items() if now - used < COOLDOWN_SECONDS}
         self.last_places[user_id] = now
+        raw_open_now = args.get("open_now", True)
+        if isinstance(raw_open_now, str):
+            open_now = raw_open_now.strip().lower() not in ("false", "0", "no")
+        else:
+            open_now = True if raw_open_now is None else bool(raw_open_now)
         try:
-            places = await search_places(self.session, self.places_key, values["query"], values["language"])
+            places = await search_places(self.session, self.places_key, values["query"], values["language"], open_now=open_now)
         except (PlacesError, aiohttp.ClientError, asyncio.TimeoutError):
             log.exception("公開找店失敗")
             raise ValueError("Google Maps 暫時查不到，請稍後再試，或改用 `/吃什麼`。") from None
         if not places:
+            if open_now:
+                raise ValueError(f"Google Maps 目前沒有找到「{values['place'][:50]}」正在營業的符合店家！如果是要找其他時段的店，跟我說一下時間（例如明天午餐）我再幫你查。")
             raise ValueError("Google Maps 沒有找到符合的店，換個地點或想吃的東西再試試！")
         opening = values["opening"][:300] or "幫你找來了！"
         # 店家資料由程式直接排版；不可交給 AI 改寫，也不可寫進記憶。

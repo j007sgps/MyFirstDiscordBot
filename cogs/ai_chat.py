@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timezone
 import logging
 import os
 import re
@@ -14,6 +15,7 @@ from config import CHAT_DB_PATH, PERSONA_PATH, load_persona_store, load_settings
 from services.food_function import FIND_RESTAURANTS
 from services.memory import MemoryStore
 from services.messages import split_message, send_private
+from services.time_input import JST
 
 log = logging.getLogger(__name__)
 SAFE_MESSAGE_LIMIT = 1900
@@ -27,6 +29,18 @@ def normalize_image_mime(content_type):
     if not content_type:
         return ""
     return str(content_type).split(";", 1)[0].strip().lower()
+
+
+def format_jst_timestamp(value):
+    if not value:
+        return ""
+    try:
+        dt = datetime.fromisoformat(str(value).strip())
+    except ValueError:
+        return ""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(JST).strftime("%Y-%m-%d %H:%M")
 
 
 class ChannelLocks:
@@ -145,17 +159,20 @@ class AIChat(commands.Cog):
         cached_name = names.get(user_id) if names is not None else self.memory.user_name(user_id)
         return cached_name or f"使用者{user_id}"
 
-    def format_history_line(self, channel_id, user_id, content, names=None):
+    def format_history_line(self, channel_id, user_id, content, names=None, timestamp=None):
+        prefix = f"[{ts}] " if (ts := format_jst_timestamp(timestamp)) else ""
         if user_id is None:
-            return content
-        return f"[{self.resolve_display_name(channel_id, user_id, names=names)} / ID:{user_id}]: {content}"
+            return f"{prefix}{content}"
+        return f"{prefix}[{self.resolve_display_name(channel_id, user_id, names=names)} / ID:{user_id}]: {content}"
 
     def format_history_lines(self, channel_id, rows, *, numbered=False):
         bot_id = self.bot.user.id if self.bot.user else None
-        cached = self.memory.user_names(uid for _, uid, _ in rows if uid is not None and uid != bot_id)
+        cached = self.memory.user_names(row[1] for row in rows if row[1] is not None and row[1] != bot_id)
         lines = []
-        for row_id, uid, text in rows:
-            line = self.format_history_line(channel_id, uid, text, names=cached)
+        for row in rows:
+            row_id, uid, text = row[0], row[1], row[2]
+            ts = row[3] if len(row) > 3 else None
+            line = self.format_history_line(channel_id, uid, text, names=cached, timestamp=ts)
             lines.append(f"{row_id}. {line}" if numbered else line)
         return "\n".join(lines)
 
@@ -275,10 +292,11 @@ class AIChat(commands.Cog):
                 if "誰一百" in user_text:
                     reply_text = "你才誰一百！你全家都誰一百！！！"
                 else:
+                    now_jst = datetime.now(JST).strftime("%Y-%m-%d %H:%M JST")
                     summary = self.get_summary(channel_id)
-                    history = self.format_history_lines(channel_id, self.get_memory_with_ids(channel_id, 50))
+                    history = self.format_history_lines(channel_id, self.memory.recent_with_timestamps(channel_id, 50))
                     current = user_text or "請依照你的角色自然回應這張圖片。"
-                    contents = [f"【長期記憶】\n{summary}\n\n【近期對話】\n{history}\n\n【現在】[{message.author.display_name} / ID:{message.author.id}]: {current}"]
+                    contents = [f"【現在時間】{now_jst}\n\n【長期記憶】\n{summary}\n\n【近期對話（日本時間）】\n{history}\n\n【現在】[{message.author.display_name} / ID:{message.author.id}]: {current}"]
                     for image, mime in images:
                         image_bytes = await asyncio.wait_for(image.read(), timeout=20)
                         if len(image_bytes) > MAX_IMAGE_BYTES:

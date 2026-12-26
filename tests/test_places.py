@@ -32,8 +32,11 @@ class PlacesServiceTests(unittest.IsolatedAsyncioTestCase):
         client = session(data={"places": [PLACE, {**PLACE, "businessStatus": "CLOSED_PERMANENTLY"}, {**PLACE, "googleMapsUri": ""}]})
         self.assertEqual(await search_places(client, "key", "新宿 ラーメン", "xx"), [PLACE])
         call = client.post.call_args.kwargs
-        self.assertEqual(call["json"], {"textQuery": "新宿 ラーメン", "languageCode": "ja", "pageSize": 5})
+        self.assertEqual(call["json"], {"textQuery": "新宿 ラーメン", "languageCode": "ja", "pageSize": 5, "openNow": True})
         self.assertEqual(call["headers"]["X-Goog-FieldMask"], FIELD_MASK)
+        client_future = session(data={"places": [PLACE]})
+        await search_places(client_future, "key", "新宿 ラーメン", "ja", open_now=False)
+        self.assertEqual(client_future.post.call_args.kwargs["json"], {"textQuery": "新宿 ラーメン", "languageCode": "ja", "pageSize": 5})
         with self.assertRaises(PlacesError) as caught:
             await search_places(session(status=403), "secret-key", "q", "ja")
         self.assertNotIn("secret-key", str(caught.exception))
@@ -89,7 +92,9 @@ class ChatSearchTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(module, "search_places", AsyncMock(return_value=[PLACE])) as search:
             await self.ai.on_message(message)
         self.assertEqual(self.ai.generate.call_args.kwargs["functions"], [FIND_RESTAURANTS])
+        self.assertIn("open_now", FIND_RESTAURANTS.parameters_json_schema["required"])
         self.assertEqual(search.call_args.args[2:], ("新宿 ラーメン", "ja"))
+        self.assertEqual(search.call_args.kwargs, {"open_now": True})
         call = message.reply.call_args
         self.assertEqual(call.args[0], "出發啦！")
         self.assertTrue(call.kwargs["embed"].description.startswith("**Google Maps**"))
@@ -122,6 +127,25 @@ class ChatSearchTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await self.food.find_for_chat(1, ARGS)
             await self.food.find_for_chat(2, ARGS)
+        self.assertEqual(search.await_count, 2)
+
+    async def test_open_now_false_string_and_empty_messages_without_retry(self):
+        with patch.object(module, "search_places", AsyncMock(return_value=[PLACE])) as search:
+            await self.food.find_for_chat(1, {**ARGS, "open_now": False})
+            self.assertEqual(search.call_args.kwargs, {"open_now": False})
+            await self.food.find_for_chat(2, {**ARGS, "open_now": "false"})
+            self.assertEqual(search.call_args.kwargs, {"open_now": False})
+            await self.food.find_for_chat(3, {**ARGS, "open_now": True})
+            self.assertEqual(search.call_args.kwargs, {"open_now": True})
+        self.assertEqual(search.await_count, 3)
+
+        with patch.object(module, "search_places", AsyncMock(return_value=[])) as search:
+            with self.assertRaises(ValueError) as open_err:
+                await self.food.find_for_chat(4, {**ARGS, "open_now": True})
+            self.assertIn("正在營業", str(open_err.exception))
+            with self.assertRaises(ValueError) as any_err:
+                await self.food.find_for_chat(5, {**ARGS, "open_now": False})
+            self.assertNotIn("正在營業", str(any_err.exception))
         self.assertEqual(search.await_count, 2)
 
     async def test_without_places_key_chat_is_unchanged(self):

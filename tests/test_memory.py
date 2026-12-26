@@ -87,3 +87,12 @@ class MemoryTests(unittest.TestCase):
         self.assertFalse(self.store.update_summary_if_unchanged(1, "", "stale"))
         self.assertFalse(self.store.commit_batch(1, rows, "compressed", version))
         self.assertEqual(self.store.summary(1), "manual")
+
+    def test_recent_with_timestamps_keeps_legacy_recent_shape(self):
+        self.store.add(1, 10, "first")
+        self.store.add(1, 99, "second")
+        self.assertEqual([len(row) for row in self.store.recent(1)], [3, 3])
+        rows = self.store.recent_with_timestamps(1)
+        self.assertEqual([len(row) for row in rows], [4, 4])
+        self.assertEqual([row[2] for row in rows], ["first", "second"])
+        self.assertTrue(all(row[3] for row in rows))

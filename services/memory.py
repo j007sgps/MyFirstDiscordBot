@@ -73,6 +73,11 @@ class MemoryStore:
             rows = conn.execute("SELECT id, user_id, message FROM history WHERE channel_id=? ORDER BY id DESC LIMIT ?", (channel_id, limit)).fetchall()
         return list(reversed(rows))
 
+    def recent_with_timestamps(self, channel_id, limit=50):
+        with self.connect() as conn:
+            rows = conn.execute("SELECT id, user_id, message, timestamp FROM history WHERE channel_id=? ORDER BY id DESC LIMIT ?", (channel_id, limit)).fetchall()
+        return list(reversed(rows))
+
     def summary(self, channel_id):
         with self.connect() as conn:
             row = conn.execute("SELECT summary_text FROM summaries WHERE channel_id=?", (channel_id,)).fetchone()

@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from cogs.ai_chat import AIChat, SUMMARY_INSTRUCTION
+from cogs.ai_chat import AIChat, SUMMARY_INSTRUCTION, format_jst_timestamp
 from config import DEFAULT_SETTINGS
 from services.memory import MemoryStore
 from services.messages import split_message
@@ -156,6 +156,28 @@ class AITests(unittest.IsolatedAsyncioTestCase):
             bad = SimpleNamespace(content_type=bad_mime, size=4, read=AsyncMock(return_value=b"data"))
             await self.cog.on_message(self.message("<@99> 看動圖", attachments=[bad]))
         self.cog.generate.assert_not_awaited()
+
+    async def test_jst_timestamps_included_in_chat_prompt_and_formatting(self):
+        self.assertEqual(format_jst_timestamp("2026-12-23 03:18:07"), "2026-12-23 12:18")
+        self.assertEqual(format_jst_timestamp(None), "")
+        self.assertEqual(format_jst_timestamp("invalid"), "")
+        with self.cog.memory.connect() as conn:
+            conn.execute("INSERT INTO history(channel_id, user_id, message, timestamp) VALUES (1, 10, 'old shibuya', '2026-12-23 03:18:07')")
+            conn.execute("INSERT INTO history(channel_id, user_id, message, timestamp) VALUES (1, NULL, 'legacy line', '2026-12-22 01:00:00')")
+        ts_rows = self.cog.memory.recent_with_timestamps(1)
+        formatted = self.cog.format_history_lines(1, ts_rows)
+        self.assertIn("[2026-12-23 12:18] [使用者10 / ID:10]: old shibuya", formatted)
+        self.assertIn("[2026-12-22 10:00] legacy line", formatted)
+        plain = self.cog.format_history_lines(1, self.cog.memory.recent(1))
+        self.assertNotIn("[2026-12-23 12:18]", plain)
+        self.cog.generate = AsyncMock(return_value=SimpleNamespace(text="reply"))
+        self.cog.get_persona_for_channel = lambda _: ("persona", "")
+        await self.cog.on_message(self.message("<@99> 我也要吃便當"))
+        prompt = self.cog.generate.call_args.args[1][0]
+        self.assertIn("【現在時間】", prompt)
+        self.assertIn("JST", prompt)
+        self.assertIn("【近期對話（日本時間）】", prompt)
+        self.assertIn("[2026-12-23 12:18] [使用者10 / ID:10]: old shibuya", prompt)
 
 
 class MessageTests(unittest.TestCase):

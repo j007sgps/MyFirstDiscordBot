@@ -42,8 +42,10 @@ class PlacesUsage:
                 raise ValueError("今天的公開找店額度用完了，日本時間午夜後再來，或先用 `/吃什麼`。")
 
 
-async def search_places(session, key, query, language):
+async def search_places(session, key, query, language, *, open_now=True):
     body = {"textQuery": query[:200], "languageCode": language if language in LANGUAGES else "ja", "pageSize": MAX_RESULTS}
+    if open_now:
+        body["openNow"] = True
     async with session.post(SEARCH_URL, json=body, headers={"X-Goog-Api-Key": key, "X-Goog-FieldMask": FIELD_MASK}) as response:
         if response.status != 200:
             raise PlacesError(f"Places API HTTP {response.status}")
